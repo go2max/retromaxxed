@@ -86,17 +86,40 @@ const note = (id, line) => { results[id] = line; console.log(`${id}: ${line}`) }
 const fault = (id, msg) => { faults.push(id); note(id, 'fault: ' + msg) }
 
 
-// ---- check-again: compares the files the app wrote to the card with the card now (clean sample: says so) ----------
+// ---- check-again: add two made-up games (the app writes them and logs them), check, change one, check again -------
 async function pressCheckAgain() {
   const id = 'check-again'
-  const start = tree(sampleCard())
+  const pack = join(outDir, 'pack')
+  await page.getByRole('tab', { name: 'Overview' }).click()
+  mkdirSync(pack, { recursive: true })
+  writeFileSync(join(pack, 'Walk One.gba'), 'made-up game one\n'.repeat(40))
+  writeFileSync(join(pack, 'Walk Two.gba'), 'made-up game two\n'.repeat(40))
+  await page.evaluate(() => { document.querySelectorAll('#ds').forEach((n) => n.remove()); const i = document.createElement('input'); i.type = 'file'; i.id = 'ds'; i.multiple = true; i.style.display = 'none'; document.body.appendChild(i) })
+  await page.locator('#ds').setInputFiles([join(pack, 'Walk One.gba'), join(pack, 'Walk Two.gba')])
+  await page.evaluate(() => { const d = new DataTransfer(); for (const f of document.getElementById('ds').files) d.items.add(f); document.querySelector('.card-head').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) })
+  const add = page.getByRole('button', { name: /^Add \d+ games?$/ })
+  await add.waitFor()
+  await add.click()
+  await page.getByRole('heading', { name: '2 games added' }).waitFor({ timeout: 20000 })
+  // Check again: the logged files match the card.
+  await page.getByText('Back to tools', { exact: true }).click()
   await openTool('Check again')
   await page.getByRole('button', { name: 'Check again', exact: true }).click()
-  await page.waitForTimeout(2500)
-  const text = await screenText()
-  if (/couldn.t be read|could not be read/i.test(text)) fault(id, 'says it could not read the clean card: ' + text.slice(0, 200))
-  else note(id, 'shown: ' + text.slice(0, 260))
-  if (tree(sampleCard()).join('\n') !== start.join('\n')) fault(id, 'the check changed the card')
+  await page.waitForTimeout(3000)
+  const first = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
+  if (!/Every file matches what was written/.test(first)) fault(id, 'after an untouched add, the check does not say every file matches: ' + first.slice(-260))
+  // Change one added game on the card, then check again: it must name that file as not matching.
+  const hits = []
+  const find = (dir) => { for (const e of rd(dir, { withFileTypes: true })) { const f = join(dir, e.name); if (e.isDirectory()) find(f); else if (e.name === 'Walk One.gba') hits.push(f) } }
+  find(sampleCard())
+  const game = hits[0]
+  if (!game) return fault(id, 'the added game is not on the card')
+  writeFileSync(game, 'changed on the card\n')
+  await page.getByRole('button', { name: 'Check again', exact: true }).click()
+  await page.waitForTimeout(2000)
+  const second = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
+  if (!/Walk One/.test(second) || !/differs from what was written/.test(second)) fault(id, 'the changed file is not named as differing: ' + second.slice(0, 240))
+  else note(id, 'pass: untouched add matches; changed file named as differing')
   await closeTool()
 }
 
