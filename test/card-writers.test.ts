@@ -126,6 +126,8 @@ const NOT_CARD = new Set<string>([
   'duplicates:compare',
   'duplicates:stop',
   'format:view',
+  'handheld:autosave-dismiss',
+  'handheld:autosave-offer',
   'handheld:clock-ask-get',
   'handheld:clock-ask-set',
   'handheld:consoles-read',

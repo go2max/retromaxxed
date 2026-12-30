@@ -1,33 +1,34 @@
-# 383 Saves that land in the right place
+# 383: Saves that land in the right place, and in-game saves written from the start
 
 ## What it does
-- After a bring-over, a card-to-card copy, a backup restore or a fill, one line under the result says whether the
-  saves sit beside their game. "Show all" lists every problem. Read only.
-- Saves tab: "Saves that could be put right". A save whose name ends in a copy mark ("Zelda (1).srm") with its game
-  beside it is offered a rename to the game's name. Preview, then "Put right". One rename, one Undo in History.
+- **New card:** the handheld app's install shows "Write in-game saves to the card: every minute" as a filled-in value, with the reason and a Change button (off, every minute, every 5, every 10). A yes to the install writes that value into the card's settings in the same step. "Not now" writes nothing. A setting already on the card wins.
+- **Older card:** when the handheld's own report (`helper.json`, `"autosave": 0`) says saves are written only on closing, the Saves tab shows one quiet line with "Turn it on" and "Not for this card". "Turn it on" opens the Handheld page with the setting ready, so the existing save (its preview and history) writes it. "Not for this card" is kept per card in the app's data folder.
+- Both places follow "Do it for me" (filled in, Change) and "Let me decide" (the field is open).
 
 ## Files
-- `src/core/save-place.ts`: rules (`judgeSave`), the line (`savePlaceLine`), the card check (`checkSavePlace`).
-- `src/core/save-place-words.ts`: the one limit the window needs (kept free of Node imports).
-- `src/core/save-repair.ts`: the repair rows, preview and apply (through `applyRename` in changes.ts).
-- `src/main/tools/save-place.ts`: tool actions `check`, `repairs`, `repairPreview`, `repairApply`.
-- `src/renderer/src/SavePlaceLine.tsx`, `src/renderer/src/SaveRepairs.tsx`; hooked into four result screens and Saves.tsx.
-- Tests: `test/save-place.test.ts` (15) and `test/save-repair.test.ts` (9), plus the house tests listed in the earlier note.
+- `src/core/autosave-offer.ts` (new): the four values, the rules for the install and for the line.
+- `src/core/handheld.ts`: `installHelper` takes the value; it adds the setting only when the card has none.
+- `src/main/handheld.ts`: `handheld:install` takes the value (checked); `handheld:autosave-offer` and `handheld:autosave-dismiss` (per card, `autosave-asks.json`).
+- `src/preload/handheld-api.ts`: the install argument and the two calls.
+- `src/renderer/src/help-level/FilledIn.tsx`: optional `options` (a list for Change) and `open`.
+- `src/renderer/src/handheld/AutosaveFill.tsx` (new), used in `HandheldTab.tsx` and `ClockMatch.tsx`.
+- `src/renderer/src/handheld/useHandheld.ts`: the value, `startAutosave`, and what the install sends.
+- `src/renderer/src/Saves.tsx` (the old always-on note is replaced by `AutosaveLine`), `src/renderer/src/Report.tsx` (passes the Turn-it-on action).
+- Tests: `test/handheld-autosave-offer.test.ts`; `test/card-writers.test.ts` (two read-only channels listed).
+- `docs/maintainers/filling-in.md`: one row.
 
 ## Decisions and why
-- "Beside the game" is where the emulator most likely looks; a save with no game beside it is most likely not used.
-- Repairs are renames only. A type problem is not offered: no rule says which ending a console's emulator reads.
-- A save with the right name already beside it: both are shown, nothing is offered. Nothing is ever written over.
-- Sizes are checked only where data/save-pairs.json lists them (GBA). Elsewhere the line says the size is not checked.
-- The window gets keys and plan ids only. A bug found while running the app: a Node import in the window bundle
-  broke the whole screen; the window now imports only type and word files.
+- The value is sent only when the handheld app is not on the card yet. For an installed app, the install does not add the setting, so an update never changes a setting the person did not see.
+- The line depends only on the report that says "off". "Not known" (no report, or a damaged `helper.json`) gives no line, rather than a guess.
+- "Not for this card" is kept by the same fingerprint as the clock question. Two cards with the same sizes would share it; that is the limit of that key.
+- The old note on the Saves tab was always shown. It is replaced, so the tab has no repeated text.
+- `FilledIn` gained a list for Change, because the four values are not free text.
 
-## Not done
-- New card: "Write in-game saves to the card: every minute" as a filled-in value in the handheld step. Not built.
-- Existing card with helper.json "autosave": 0: the quiet line with "Turn it on" and "Not for this card". Not built.
-- Not tried on a real handheld. RetroArch's save folder is not checked against any source.
+## Not done or not tested
+- Not run on a real handheld: the setting is written to `settings.conf` and read by the handheld's own start script. Whether the handheld then writes saves every minute needs a real device (checklist #305).
+- Theme and SSH install offers (`theme-video.ts`, `ssh-switch.ts`) still install without the value. They are tools, not the new-card offer.
+- The move flow installs no app (it only chooses screen folders), so nothing is offered there.
 
 ## If this breaks, look at
-- `judgeSave` in `src/core/save-place.ts`; `repairRows` in `src/core/save-repair.ts` (the copy-mark and game-beside rules).
-- `src/renderer/src/SavePlaceLine.tsx` for a missing line: it shows nothing until the check answers.
-- `data/save-pairs.json` for sizes.
+- No value on a new card: `autosaveOffered` in `useHandheld.ts`, and `autosaveToInstall` in `src/core/autosave-offer.ts`.
+- The line missing or repeating: `handheld:autosave-offer` in `src/main/handheld.ts`, and `readHandheldReport` in `src/core/handheld.ts`.
