@@ -25,4 +25,4 @@ No mouse? Press **Choose files** in the same box. It opens the file picker, and 
 
 Read the line under the list. It says how many files were left out and why. Nothing is copied for a file that is left out.
 
-*Checked against the app's code. Not tried on a real handheld yet.*
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

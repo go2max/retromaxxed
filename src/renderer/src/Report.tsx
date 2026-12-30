@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ButtonLayoutContext, type LayoutStart } from './button-layout-start'
 import { CardCleanup } from './CardCleanup'
@@ -781,8 +781,46 @@ export function Report({
 
   const ejecting = cardActions.eject === 'ejecting'
 
+  // A tool may have added, moved or taken back games. The lists held here are read again when they are next shown; the old
+  // list stays on screen until then, so nothing flickers.
+  const toolRan = useRef(false)
+  const reloadGames = games.library === null ? null : games.reload
+  useEffect(() => {
+    if (tab === 'tools' || !toolRan.current) return
+    toolRan.current = false
+    reloadGames?.()
+    void changes.refreshHistory()
+  }, [tab])
+  const [dropRefused, setDropRefused] = useState<string | null>(null)
+  const addGames = (start: ToolStart) => {
+    setDropRefused(null)
+    setToolRequest({ id: 'game-importer', start })
+    setTab('tools')
+  }
+  const dropHere = (event: ReactDragEvent) =>
+    tab !== 'tools' && Array.from(event.dataTransfer.types).includes('Files') && !(event.target as Element).closest('.games')
+
   return (
-    <article className="card-view">
+    <article
+      className="card-view"
+      onDragOver={(event) => {
+        if (dropHere(event)) event.preventDefault()
+      }}
+      onDrop={(event) => {
+        // The Games list and the tools take their own drops. Anywhere else on the card's page, a drop adds games too.
+        if (!dropHere(event)) return
+        event.preventDefault()
+        void window.studio.dropGames(report.driveId).then((result) => {
+          setDropRefused(result.ok ? null : result.reason)
+          if (result.ok) addGames('dropped')
+        })
+      }}
+    >
+      {dropRefused && (
+        <p className="callout" role="status">
+          {dropRefused}
+        </p>
+      )}
       <header className="card-head">
         <div className="card-title">
           <h1>{name ?? report.title}</h1>
@@ -914,10 +952,7 @@ export function Report({
                 problems={problems}
                 onOpenBackup={showBackup}
                 onShowHistory={showHistory}
-                onAddGames={(start) => {
-                  setToolRequest({ id: 'game-importer', start })
-                  setTab('tools')
-                }}
+                onAddGames={addGames}
               />
             </ButtonLayoutContext.Provider>
           ),
@@ -951,7 +986,7 @@ export function Report({
           ),
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
-          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} startTool={startTool} request={toolRequest} />,
+          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} startTool={startTool} request={toolRequest} onRan={() => void (toolRan.current = true)} />,
           files: <HardwareFiles report={report} />
         }}
       />

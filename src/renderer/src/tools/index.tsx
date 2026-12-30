@@ -62,7 +62,8 @@ export function ToolsTab({
   driveId,
   unsaved,
   startTool = null,
-  request = null
+  request = null,
+  onRan
 }: {
   driveId: string
   unsaved: MutableRefObject<boolean>
@@ -70,6 +71,8 @@ export function ToolsTab({
   startTool?: string | null
   /** The same from another screen, as a new object each time. Only a known tool opens. */
   request?: { id: string; picked?: HandedGame[]; start?: ToolStart } | null
+  /** Called after every tool action that ran: it may have changed what is on the card. */
+  onRan?: () => void
 }) {
   const [openId, setOpenId] = useState<string | null>(startTool)
   // Tells the card page that a tool is open, so only the tool shows its own "Help with this page" (see Report.tsx).
@@ -121,6 +124,9 @@ export function ToolsTab({
   // One stable function per open tool. A screen puts it in an effect (the status read on open), so a new one on every
   // render would start that read again and again, and Escape would wait for it (running > 0).
   const toolId = openId
+  // Kept in a ref, so runTool stays the same function.
+  const onRanRef = useRef(onRan)
+  onRanRef.current = onRan
   const runTool = useCallback(
     async (action: string, args?: unknown): Promise<ToolResult> => {
       if (toolId === null) return { ok: false, reason: 'failed' }
@@ -131,6 +137,7 @@ export function ToolsTab({
       try {
         const result = await window.studio.runTool(driveId, toolId, action, args)
         // Refused because another job holds a card: say which card, and offer to open it.
+        if (result.ok) onRanRef.current?.()
         setBlocked(!result.ok && result.reason === 'busy' && result.cardId ? { message: result.message ?? '', cardId: result.cardId } : null)
         return result
       } catch {

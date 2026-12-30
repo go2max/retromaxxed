@@ -134,6 +134,12 @@ describe('the line beside Settings', () => {
     expect(settingsSignalWords({ updateReady: false, safeFilesLook: true, failed: false })).toEqual(['Safe files needs a look'])
   })
 
+  it('says that a version is out, which is all a Mac ever hears', () => {
+    expect(settingsSignalWords({ updateReady: false, updateOut: '1.2.0', safeFilesLook: false, failed: false })).toEqual(['Version 1.2.0 is out'])
+    expect(settingsSignalWords({ updateReady: true, updateOut: null, safeFilesLook: false, failed: false })).toEqual(['Update ready'])
+    expect(read(join(SRC, 'Settings.tsx'))).toContain("update.kind === 'available' ? update.version : null")
+  })
+
   it('says nothing when all is fine, and says a failed read rather than "fine"', () => {
     expect(settingsSignalWords({ updateReady: false, safeFilesLook: false, failed: false })).toEqual([])
     expect(settingsSignalWords({ updateReady: false, safeFilesLook: false, failed: true })).toEqual(["Couldn't read updates or Safe files"])

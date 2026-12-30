@@ -127,6 +127,7 @@ function AboutPart() {
  */
 export function SettingsSignal() {
   const [updateReady, setUpdateReady] = useState(false)
+  const [updateOut, setUpdateOut] = useState<string | null>(null)
   const [safeFilesLook, setSafeFilesLook] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -138,6 +139,7 @@ export function SettingsSignal() {
           if (stopped) return
           setFailed(false)
           setUpdateReady(update.kind === 'ready')
+          setUpdateOut(update.kind === 'available' ? update.version : null)
           setSafeFilesLook(safe.unreadable || safe.note !== null)
         })
         .catch(() => !stopped && setFailed(true))
@@ -150,7 +152,7 @@ export function SettingsSignal() {
     }
   }, [])
 
-  const words = settingsSignalWords({ updateReady, safeFilesLook, failed })
+  const words = settingsSignalWords({ updateReady, updateOut, safeFilesLook, failed })
   if (words.length === 0) return null
   return (
     <p className="settings-signal" role="status">

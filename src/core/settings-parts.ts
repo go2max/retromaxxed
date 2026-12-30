@@ -30,9 +30,11 @@ export function settingsPartOf(id: string): SettingsPartId | null {
  * The words of the small line beside "Settings" in the sidebar. An update that is ready, a problem Safe files has to
  * report, and a failed read (which is never shown as "fine"). Empty when there is nothing to say.
  */
-export function settingsSignalWords(signal: { updateReady: boolean; safeFilesLook: boolean; failed: boolean }): string[] {
+export function settingsSignalWords(signal: { updateReady: boolean; updateOut?: string | null; safeFilesLook: boolean; failed: boolean }): string[] {
   const words: string[] = []
   if (signal.updateReady) words.push('Update ready')
+  // A Mac only hears that a version is out: it is never fetched there, so it never becomes "ready".
+  else if (signal.updateOut) words.push(`Version ${signal.updateOut} is out`)
   if (signal.safeFilesLook) words.push('Safe files needs a look')
   if (signal.failed) words.push("Couldn't read updates or Safe files")
   return words
