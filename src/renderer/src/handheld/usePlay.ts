@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PlayReport, Suggestion } from '../../../preload/handheld-api'
+import type { PlayQuestion, PlayReport, Suggestion } from '../../../preload/handheld-api'
 import type { MenuStats } from '../../../core/menu-counts'
 import { isBusy } from './text'
 
@@ -17,6 +17,12 @@ export interface PlayState {
   anotherOne: () => void
   /** Saves the menu counts as CSV. Resolves to the status text, or null when nothing was saved. */
   saveMenu: () => Promise<string | null>
+  /** The next "did you like it?" question for a new game. Null until it has been asked. */
+  question: PlayQuestion | null
+  /** Records the answer, then moves on to the next question. Set aside and move are opened by the caller. */
+  answerQuestion: (game: string, choice: 'keep' | 'close' | 'aside' | 'move') => Promise<void>
+  /** Turns the new-game questions on or off, for every card. */
+  setQuestionsOn: (on: boolean) => Promise<void>
 }
 
 /**
@@ -35,6 +41,7 @@ export function usePlay(driveId: string): PlayState {
   const suggestingRef = useRef(false)
   const [menu, setMenu] = useState<MenuStats | null>(null)
   const [menuStatus, setMenuStatus] = useState<PlayState['menuStatus']>('loading')
+  const [question, setQuestion] = useState<PlayQuestion | null>(null)
 
   useEffect(() => {
     mounted.current = true
@@ -89,6 +96,12 @@ export function usePlay(driveId: string): PlayState {
       // Quiet: badges and suggestions are written only if recording is on, and never over another card action.
       void window.studio.syncPlays(driveId).catch(() => null)
       void pickOne()
+      try {
+        const next = await window.studio.playQuestion(driveId)
+        if (mounted.current) setQuestion(next)
+      } catch {
+        if (mounted.current) setQuestion(null)
+      }
     })()
   }, [driveId, pickOne])
 
@@ -102,6 +115,17 @@ export function usePlay(driveId: string): PlayState {
     menuStatus,
     ensureLoaded,
     anotherOne: () => void pickOne(),
+    question,
+    answerQuestion: async (game, choice) => {
+      await window.studio.answerPlayQuestion(driveId, game, choice).catch(() => false)
+      const next = await window.studio.playQuestion(driveId).catch(() => null)
+      if (mounted.current) setQuestion(next)
+    },
+    setQuestionsOn: async (on) => {
+      const saved = await window.studio.setPlayQuestions(driveId, on).catch(() => false)
+      const next = saved ? await window.studio.playQuestion(driveId).catch(() => null) : null
+      if (mounted.current) setQuestion(next)
+    },
     saveMenu: async () => {
       const result = await window.studio.saveMenuStats(driveId)
       if (!result) return 'That did not work. Check the card is still in.'

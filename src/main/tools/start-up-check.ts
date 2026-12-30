@@ -1,8 +1,15 @@
 import { basename } from 'node:path'
 import { findBootPartition } from '../../core/scan'
 import { checkDrive } from '../../core/safety'
+import { applyBootRestore, type BootRestoreOutcome } from '../../core/boot-restore'
 import { checkStartUpFile, checkStartUpFolder, type StartUpOutcome } from '../../core/start-up-check'
+import { planRepair, type RepairReport } from '../../core/system-repair'
 import type { MainTool } from '../../core/tool-types'
+
+/** The preview id the offers hand out: 24 lower-case hex characters. Anything else is refused. */
+const PLAN_ID = /^[0-9a-f]{24}$/
+
+export type RepairOutcome = { status: 'offers'; report: RepairReport } | { status: 'refused'; reason: string }
 
 /** This tool takes no arguments. Anything else from the window is refused. */
 function noArguments(args: unknown): boolean {
@@ -21,6 +28,29 @@ export const tool: MainTool = {
       if (!boot?.mountPath) return { status: 'no-partition' }
       const report = await checkStartUpFolder(boot.mountPath, 'card', context.signal)
       return { status: 'checked', source: 'Start-up partition', report }
+    },
+    // Offers to put damaged start-up files back from this card's own checked copy. Reading only: it holds no busy flag.
+    'repair-offers': async (context, args): Promise<RepairOutcome> => {
+      if (!noArguments(args)) throw new Error('Unexpected arguments')
+      const safe = checkDrive(context.drive)
+      if (!safe.ok) return { status: 'refused', reason: safe.reason }
+      return { status: 'offers', report: await planRepair(context.drive, context.vault) }
+    },
+    // Puts back the files of one preview from repair-offers. The restore refuses anything that is not this card's copy.
+    'repair-apply': async (context, args): Promise<BootRestoreOutcome | { status: 'refused'; reason: string }> => {
+      const planId = args && typeof args === 'object' && !Array.isArray(args) ? (args as { planId?: unknown }).planId : undefined
+      if (typeof planId !== 'string' || !PLAN_ID.test(planId) || Object.keys(args as object).length !== 1) throw new Error('Invalid preview')
+      const outcome = await context.change(() =>
+        applyBootRestore(context.drive, planId, { secondConfirm: false }, (p) => context.progress(p.done, p.total), context.signal)
+      )
+      await context.record({
+        action: 'repair',
+        title: 'Put back start-up files from a backup',
+        items: [],
+        result: outcome.status === 'done' ? 'done' : 'failed',
+        reason: outcome.status === 'done' ? undefined : 'The start-up files could not all be put back.'
+      })
+      return outcome
     },
     'check-file': async (context, args): Promise<StartUpOutcome> => {
       if (!noArguments(args)) throw new Error('Unexpected arguments')

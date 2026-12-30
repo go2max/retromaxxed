@@ -1,0 +1,44 @@
+[
+  {
+    "id": "job-copy-saves-over-wifi",
+    "kind": "job",
+    "title": "How do I copy my handheld's saves over Wi-Fi?",
+    "also": [
+      "wifi saves",
+      "copy saves wireless",
+      "save copy over network",
+      "copy saves without the card",
+      "handheld saves wi-fi"
+    ],
+    "short": "Look at the saves, check the list, then copy. The handheld is only read, and the card is not changed.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Turn on Let this computer connect once, so this computer is paired with the handheld. Turn the handheld on and join your Wi-Fi."
+      },
+      {
+        "type": "p",
+        "text": "2. Open the Tools tab, then Copy saves over Wi-Fi, in the Handheld group. If the handheld reported its address on the card, the box is filled in. Otherwise type its address."
+      },
+      {
+        "type": "p",
+        "text": "3. Press Look at the saves. The app first checks that the handheld is the one this computer is paired with. If it is not, it stops and copies nothing."
+      },
+      {
+        "type": "p",
+        "text": "4. Read the list, then press Copy to this computer. Stop ends the copy. Every copy already made stays whole, and the older copies are kept."
+      },
+      {
+        "type": "p",
+        "text": "Each copy is kept, so an older save can still be found. Empty saves and saves much smaller than their last copy are not copied over an older one. Nothing is deleted."
+      }
+    ],
+    "where": "handheld-wifi-saves",
+    "links": [
+      "ssh",
+      "handheld-app-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

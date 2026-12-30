@@ -9,6 +9,7 @@ import gameStartSource from '../../handheld/payload/game-start.sh?raw'
 import saveTypes from '../../data/save-types.json'
 import { EFFECT_IDS, EVERY_SETTING, isChoice, isEffectName, settingById } from './handheld-catalogue'
 import { parseHelpLevel, type HelpLevel } from './help-level'
+import { AUTOSAVE_CHOICE, type AutosaveValue } from './autosave-offer'
 import type {
   BackgroundPicture,
   EffectList,
@@ -753,7 +754,7 @@ export class Refused extends Error {
  * Copies the helper into the tools folder, and makes the settings file if there isn't one. The helper then runs once
  * from the Tools menu on the handheld. A different file with the same name is never replaced.
  */
-export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = null): Promise<HandheldOutcome> {
+export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = null, autosave: AutosaveValue | null = null): Promise<HandheldOutcome> {
   return writeCard(drive, async (root) => {
     const tools = join(root, TOOLS)
     const studio = join(root, FOLDER)
@@ -763,14 +764,19 @@ export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = 
     await ensureFolder(studio)
     await ensureFolder(join(studio, BACKGROUNDS)).catch(() => {})
     if ((await kindOf(join(studio, SETTINGS))) === 'missing') {
-      await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, undefined, null, helpLevel, false), 'utf8'))
-    } else if (helpLevel !== null) {
-      // An older card's settings get the answer too, and everything else in them is kept as it is.
+      const choices: Record<string, string> = autosave === null ? {} : { [AUTOSAVE_CHOICE]: autosave }
+      await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(DEFAULT_SETTINGS, false, choices, [], undefined, undefined, null, helpLevel, false), 'utf8'))
+    } else if (helpLevel !== null || autosave !== null) {
+      // An older card's settings get the answer too, and everything else in them is kept as it is. A save setting is
+      // added only when the card has none: a choice already there wins. A settings file that can't be read is left alone.
       const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
       if (current.kind === 'file') {
         const parsed = parseFull(current.text)
-        if (parsed.helpLevel !== helpLevel) {
-          await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, parsed.menu, undefined, parsed.theme, helpLevel, false), 'utf8'))
+        const addAutosave = autosave !== null && parsed.choices[AUTOSAVE_CHOICE] === undefined
+        const helpChanged = helpLevel !== null && parsed.helpLevel !== helpLevel
+        if (helpChanged || addAutosave) {
+          const choices = addAutosave ? { ...parsed.choices, [AUTOSAVE_CHOICE]: autosave } : parsed.choices
+          await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, choices, parsed.kept, parsed.menu, undefined, parsed.theme, helpLevel ?? parsed.helpLevel, false), 'utf8'))
         }
       }
     }

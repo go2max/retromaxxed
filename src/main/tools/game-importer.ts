@@ -28,6 +28,10 @@ import {
   type IncomingFile,
 } from '../../core/game-import'
 import { gamesPartitions } from '../../core/scan'
+import { testCardGame, type CardTestResult } from '../../core/test-run/card-test'
+import { testSystemFor } from '../../core/test-run/game-system'
+import { startCopyTests, type CopyTestRun } from '../../core/test-run/after-copy'
+import { harnessFor } from '../test-run-harness'
 import { kindOfName } from '../../core/safe-check'
 import { gateFile } from '../safe-files-gate'
 import { checkDrive } from '../../core/safety'
@@ -77,6 +81,9 @@ async function dropZips(session: Session | undefined): Promise<void> {
 
 /** The last choose for each card. Only that choice can be planned or copied. */
 const sessions = new Map<string, Session>()
+
+/** The last "test after copy" run for each card. Read by testResults; replaced by the next copy that asks for it. */
+const copyTests = new Map<string, CopyTestRun>()
 
 function partitionsOf(drive: Drive): Partition[] {
   return gamesPartitions(drive)
@@ -420,6 +427,9 @@ function failureText(reason: string): string {
 }
 
 const copy: ToolAction = async (context, args) => {
+  // Off unless the person ticked it. Anything other than true or false is refused, not guessed.
+  const testAfter = (args as { testAfter?: unknown } | null)?.testAfter
+  if (testAfter !== undefined && typeof testAfter !== 'boolean') return { status: 'refused', reason: 'Those choices are not valid. Choose again.' }
   const result = await replan(context, args)
   if ('refused' in result) return { status: 'refused', reason: result.refused }
   const { plan: now, session, choices, zipped } = result
@@ -481,6 +491,7 @@ const copy: ToolAction = async (context, args) => {
     if (made && copiedNames.includes(item.name)) savedBytes += made.originalBytes - made.bytes
   }
   const zipNote = savedBytes > 0 ? ` Stored as .zip: ${mb(savedBytes)} less on the card (measured).` : ''
+  if (testAfter === true) startTestsAfter(context, session, ready, copiedNames)
   if (outcome.status === 'done') {
     await context.record({ action: 'import', title, items, result: 'done' })
     await dropZips(session)
@@ -501,7 +512,42 @@ const copy: ToolAction = async (context, args) => {
   }
 }
 
+/**
+ * Starts the quick test for each game that was copied and can be tested. Not awaited: the copy has already answered.
+ * Only file names and ids are used; the test reads the card and writes nothing.
+ */
+function startTestsAfter(context: ToolContext, session: Session, ready: { name: string; rel: string | null; folder: string | null }[], copiedNames: string[]): void {
+  const copied = new Set(copiedNames)
+  const prefix = partitionsOf(context.drive).length > 1 ? `${session.partition.label}/` : ''
+  const items = ready
+    .filter((item) => copied.has(item.name) && item.rel !== null && item.folder !== null && testSystemFor(item.folder, item.name) !== null)
+    .map((item) => ({ name: item.name, id: `${prefix}${item.rel}` }))
+  if (items.length === 0) {
+    copyTests.delete(context.drive.id)
+    return
+  }
+  const drive = context.drive
+  const harness = harnessFor()
+  copyTests.set(
+    drive.id,
+    startCopyTests(items, async (id) => testCardGame({ drive, gameId: id, harness: await harness }))
+  )
+}
+
+/** The state of the last "test after copy" run. Names, results and counts only. */
+const testResults: ToolAction = async (context) => {
+  const run = copyTests.get(context.drive.id)
+  if (!run) return { status: 'none' as const }
+  return {
+    status: run.state,
+    done: run.done,
+    total: run.total,
+    skipped: run.skipped,
+    items: run.items.map((entry) => ({ name: entry.name, result: entry.result as CardTestResult }))
+  }
+}
+
 export const tool: MainTool = {
   id: 'game-importer',
-  actions: { choose, plan: planAction, copy }
+  actions: { choose, plan: planAction, copy, testResults }
 }

@@ -2,3 +2,13 @@
 .start-up-check .row-actions { margin: 1rem 0 0.5rem; }
 .start-up-check .start-up-results { margin-top: 1.25rem; }
 .start-up-check .start-up-results h3 { margin-top: 1.75rem; }
+
+/* Damaged start-up files: a block of its own, with room above it and between the text and the button. */
+.start-up-check .repair { margin-top: 2.25rem; }
+.start-up-check .repair h3 { margin-top: 0; }
+.start-up-check .repair p { margin: 0 0 0.75rem; }
+.start-up-check .repair-results,
+.start-up-check .repair-done { margin-top: 1.25rem; }
+.start-up-check .repair-results > p,
+.start-up-check .repair-done > p { margin: 0 0 0.75rem; }
+.start-up-check .repair-results h3 { margin-top: 1.75rem; }

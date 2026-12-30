@@ -3,6 +3,7 @@ import type { Badge, GameStats, PlayReport } from '../../../preload/handheld-api
 import { daySeconds, durationWords, plural } from './text'
 import { mostStarted, recentlyStarted, unreadableSentences, whyNoCounts, type MenuRow, type MenuStats } from '../../../core/menu-counts'
 import type { PlayState } from './usePlay'
+import type { HandedGame } from '../tools'
 import './handheld.css'
 
 const GAMES_SHOWN = 50
@@ -241,7 +242,14 @@ function ignoredSentences(menu: MenuStats): string[] {
   return out
 }
 
-export function PlayTab({ view, onGoTo }: { view: PlayState; onGoTo: () => void }) {
+export interface PlayActions {
+  /** Opens the existing set-aside preview for this game. Nothing is moved here. */
+  onSetAside: (game: string) => void
+  /** Opens Collections with this game picked. Nothing is saved or moved here. */
+  onMove: (game: HandedGame) => void
+}
+
+export function PlayTab({ view, onGoTo, onSetAside, onMove }: { view: PlayState; onGoTo: () => void } & PlayActions) {
   const { ensureLoaded } = view
   useEffect(() => {
     ensureLoaded()
@@ -249,35 +257,156 @@ export function PlayTab({ view, onGoTo }: { view: PlayState; onGoTo: () => void 
   return (
     <>
       <MenuCounts menu={view.menu} status={view.menuStatus} saveMenu={view.saveMenu} />
-      <PlayRecorded view={view} onGoTo={onGoTo} />
+      <PlayRecorded view={view} onGoTo={onGoTo} onSetAside={onSetAside} onMove={onMove} />
     </>
   )
 }
 
-function PlayRecorded({ view, onGoTo }: { view: PlayState; onGoTo: () => void }) {
+/**
+ * One quiet line for a game played for the first time: keep it, set it aside, move it, or close. Each answer is
+ * kept on this computer, so the same game never comes twice. Setting aside and moving open the existing previews.
+ */
+function NewGameLine({ view, onSetAside, onMove }: { view: PlayState } & PlayActions) {
+  const { question, answerQuestion, setQuestionsOn } = view
+  if (question === null) return null
+  if (question.status === 'off') {
+    return (
+      <p className="muted small">
+        Questions about new games are off.{' '}
+        <button type="button" className="link" onClick={() => void setQuestionsOn(true)}>
+          Turn them on
+        </button>
+      </p>
+    )
+  }
+  if (question.status !== 'ask') return null
+  const game = question.game
+  return (
+    <p className="new-game-line" role="status">
+      New game: <span className="row-name">{question.title}</span> <span className="muted small">{question.console}</span>.{' '}
+      <button type="button" className="link" onClick={() => void answerQuestion(game, 'keep')}>
+        Keep it
+      </button>
+      {' · '}
+      <button
+        type="button"
+        className="link"
+        onClick={() => {
+          void answerQuestion(game, 'aside')
+          onSetAside(game)
+        }}
+      >
+        Set it aside
+      </button>
+      {' · '}
+      <button
+        type="button"
+        className="link"
+        onClick={() => {
+          void answerQuestion(game, 'move')
+          onMove({ id: game, title: question.title, console: question.console })
+        }}
+      >
+        Put it in a collection
+      </button>
+      {' · '}
+      <button type="button" className="link" onClick={() => void answerQuestion(game, 'close')}>
+        Close
+      </button>
+      {' · '}
+      <button type="button" className="link" onClick={() => void setQuestionsOn(false)}>
+        Don't ask about new games
+      </button>
+    </p>
+  )
+}
+
+/** Games on the card with no play line. They say "not recorded", never a time. */
+const NOT_RECORDED_SHOWN = 20
+
+function NotRecorded({ view }: { view: PlayReport['notRecorded'] }) {
+  const [showAll, setShowAll] = useState(false)
+  if (view.count === 0) return null
+  const shown = showAll ? view.games : view.games.slice(0, NOT_RECORDED_SHOWN)
+  return (
+    <section className="section" aria-labelledby="play-not-recorded">
+      <h2 id="play-not-recorded">Not recorded</h2>
+      {view.reason && <p className="muted small">{view.reason}</p>}
+      <ul className="rows">
+        {shown.map((g, i) => (
+          <li key={`${g.console}-${g.title}-${i}`}>
+            <span className="row-name">{g.title}</span> <span className="muted small">{g.console}</span>
+            <span className="figure muted">not recorded</span>
+          </li>
+        ))}
+      </ul>
+      {!showAll && view.games.length > NOT_RECORDED_SHOWN && (
+        <p>
+          <button type="button" className="link" onClick={() => setShowAll(true)}>
+            Show all {view.count.toLocaleString()} games
+          </button>
+        </p>
+      )}
+      {showAll && view.count > view.games.length && <p className="muted small">And {(view.count - view.games.length).toLocaleString()} more are not listed.</p>}
+    </section>
+  )
+}
+
+function PlayRecorded({ view, onGoTo, onSetAside, onMove }: { view: PlayState; onGoTo: () => void } & PlayActions) {
   if (view.status === 'loading') return <p className="muted">Reading play times…</p>
   if (view.status === 'error' || view.report === null) return <p className="callout">Couldn't read play times from this card. Nothing was changed.</p>
 
   const report = view.report
+  // A card whose play file couldn't be read is not an empty card: say so, never "nothing recorded" or 0 minutes.
+  if (report.unreadable && report.games.length === 0) {
+    return (
+      <section className="section" aria-label="Couldn't read">
+        <p className="callout">Couldn't read the play times on this card. Nothing was changed.</p>
+        {report.notes.length > 0 && (
+          <ul className="muted small">
+            {report.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )
+  }
   const empty = !report.recording || (report.games.length === 0 && report.totalSeconds === 0)
   if (empty) {
     return (
-      <section className="empty" aria-label="Nothing recorded">
-        <p>Nothing recorded yet.</p>
-        <p className="muted">Play times appear here once recording is on and the handheld app has been run on the handheld.</p>
-        <p>
-          <button type="button" className="link" onClick={onGoTo}>
-            Set up recording in the Handheld tab
-          </button>
-        </p>
-      </section>
+      <>
+        <section className="empty" aria-label="Nothing recorded">
+          {report.appOnCard ? (
+            <p>Nothing recorded yet.</p>
+          ) : (
+            <p>Not recorded yet. The handheld app isn't on the card.</p>
+          )}
+          <p className="muted">Play times appear here once recording is on and the handheld app has been run on the handheld.</p>
+          <p>
+            <button type="button" className="link" onClick={onGoTo}>
+              Set up recording in the Handheld tab
+            </button>
+          </p>
+        </section>
+        <NotRecorded view={report.notRecorded} />
+      </>
     )
   }
 
   return (
     <div className="play">
       <p className="muted">Play times, boards and badges, read from this card.</p>
+      {report.notes.length > 0 && (
+        <ul className="muted small" aria-label="Notes about this card">
+          {report.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+      <NewGameLine view={view} onSetAside={onSetAside} onMove={onMove} />
       <Results report={report} suggestion={view.suggestion} noSuggestion={view.noSuggestion} suggesting={view.suggesting} anotherOne={view.anotherOne} />
+      <NotRecorded view={report.notRecorded} />
     </div>
   )
 }

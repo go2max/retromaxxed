@@ -56,6 +56,8 @@ export interface ChangesView {
   setFocusChangeId: (changeId: string | null) => void
   announcement: string
   openPreview: () => void
+  /** Opens the same set-aside preview for the games given, without changing the selection. Used by the Play tab. */
+  previewGames: (gameIds: readonly string[]) => void
   backToDuplicates: () => void
   apply: () => void
   ensureHistory: () => void
@@ -147,8 +149,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
 
   const clearSelection = useCallback(() => setSelected(new Set()), [])
 
-  const openPreview = useCallback(() => {
-    const ids = [...selected]
+  const previewGames = useCallback((ids: readonly string[]) => {
     if (ids.length === 0) return
     const run = ++previewRun.current
     setScreen('preview')
@@ -159,7 +160,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     void (async () => {
       try {
         const [plan, backups] = await Promise.all([
-          window.studio.planArchive(driveId, ids),
+          window.studio.planArchive(driveId, [...ids]),
           window.studio.listBackups(driveId).catch(() => null)
         ])
         if (!mounted.current || run !== previewRun.current) return
@@ -173,7 +174,9 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
         setPreview({ status: 'error', message: "Couldn't make a preview. Nothing was changed." })
       }
     })()
-  }, [driveId, selected])
+  }, [driveId])
+
+  const openPreview = useCallback(() => previewGames([...selected]), [previewGames, selected])
 
   const backToDuplicates = useCallback(() => {
     previewRun.current++
@@ -343,6 +346,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     setFocusChangeId,
     announcement,
     openPreview,
+    previewGames,
     backToDuplicates,
     apply,
     ensureHistory,
