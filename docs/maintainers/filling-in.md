@@ -260,6 +260,16 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 
 | File | Value |
 |---|---|
+| `handheld/screens/47-computer-internet.sh` | Use the computer's internet for this start? Nothing is saved. A restart leaves nothing. Not tried on a real handheld yet. |
+| `handheld/screens/47-computer-internet.sh` | Which computer is it? B goes back. |
+| `handheld/screens/47-computer-internet.sh` | Mac or Linux |
+| `handheld/screens/47-computer-internet.sh` | Windows |
+| `handheld/screens/47-computer-internet.sh` | Missing parts |
+| `handheld/screens/47-computer-internet.sh` | Turn on the computer's sharing switch first. The guide says where it is. Then press OK, and keep the cable in. |
+| `handheld/screens/47-computer-internet.sh` | Not connected. … |
+| `handheld/screens/47-computer-internet.sh` | … B also stops it. Not tried on a real handheld yet. |
+| `handheld/screens/47-computer-internet.sh` | Check again |
+| `handheld/screens/47-computer-internet.sh` | Stop |
 | `handheld/app.sh` | A newer RK3326 Studio is on the card (…). Update the start-up parts now? |
 | `handheld/app.sh` | Updated. The new version takes effect at the next start. |
 | `handheld/app.sh` | The update did not finish. … Try again from the menu. |
