@@ -36,3 +36,16 @@ Four fixes, one commit each, all in the saves area:
 ## If this breaks, look at
 src/core/save-keep-choice.ts (`readText`, `isNewer`), src/core/save-vault.ts (`readJsonFile`, `loadIndex`),
 src/core/handheld-wifi-saves.ts (`copyOne`).
+
+## Second round
+- Same-named files in a shared PSP save: ruled out. Test `save-share-same-names.test.ts` round-trips both files
+  through share and add, with full folder paths. Non-PSP saves cannot hold two same-named files (the group is the folder).
+- Two-step rename (ps1-cards tool) whose undo also fails: PROVEN BY READING ONLY, NOT BUILT. The card is left with
+  `<name>.rk3326-tmp` and the window says only "failed". Fix needs a "found at next look, Put it back" line: bigger than 40 lines.
+- Card-kind display: fixed. An unreadable choices file now shows the note "couldn't be read right now".
+  Remaining: the `cards:kinds` list still treats it as no choice.
+- "much smaller" mark: now shown as a short word beside the Wi-Fi copy in the Saves tab (not browser-tested).
+- PS1 card repair: ruled out. `ps1-card-repair-15.test.ts`: 15 saves, two check bytes wrong; only those two bytes change.
+- Bringing saves to a card that has one: ruled out by reading. Bring-over leaves a different file alone and reports it
+  (test in bring-over.test.ts). Restore keeps the card's copy first and needs a preview.
+- Same game on two cards: ruled out by reading. Each card has its own vault; share test covers the other card.
