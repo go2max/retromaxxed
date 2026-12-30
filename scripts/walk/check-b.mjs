@@ -85,6 +85,42 @@ const faults = []
 const note = (id, line) => { results[id] = line; console.log(`${id}: ${line}`) }
 const fault = (id, msg) => { faults.push(id); note(id, 'fault: ' + msg) }
 
+
+// ---- check-again: compares the files the app wrote to the card with the card now (clean sample: says so) ----------
+async function pressCheckAgain() {
+  const id = 'check-again'
+  const start = tree(sampleCard())
+  await openTool('Check again')
+  await page.getByRole('button', { name: 'Check again', exact: true }).click()
+  await page.waitForTimeout(2500)
+  const text = await screenText()
+  if (/couldn.t be read|could not be read/i.test(text)) fault(id, 'says it could not read the clean card: ' + text.slice(0, 200))
+  else note(id, 'shown: ' + text.slice(0, 260))
+  if (tree(sampleCard()).join('\n') !== start.join('\n')) fault(id, 'the check changed the card')
+  await closeTool()
+}
+
+// ---- card-health: the history of a card (clean sample: no results yet, not "couldn't be read") ---------------------
+async function pressCardHealth() {
+  const id = 'card-health'
+  await openTool('Card health history')
+  await page.waitForTimeout(2000)
+  const text = await screenText()
+  if (/couldn.t be read|could not be read/i.test(text)) fault(id, 'says the history could not be read on a clean card: ' + text.slice(0, 200))
+  else note(id, 'shown: ' + text.slice(0, 260))
+  await closeTool()
+}
+
+
+// ---- hardware-compare: open it and read what the sample offers (its files need a real card) ------------------------
+async function pressHardwareCompare() {
+  const id = 'hardware-compare'
+  await openTool('Look inside hardware files')
+  await page.waitForTimeout(1500)
+  note(id, 'not pressed through: no hardware file to compare on the sample card. Screen: ' + (await screenText()).slice(0, 240))
+  await closeTool()
+}
+
 // ---- help-bundle -------------------------------------------------------------------------------------------------
 /** Presses "Make a help bundle": a made-up leak on the card, the screen's text, the saved zip, and the wrong ways. */
 async function pressHelpBundle() {
@@ -124,12 +160,114 @@ async function pressHelpBundle() {
   if (!faults.includes(id)) note(id, `pass: saved zip holds ${listing.trim().split('\n').length} entries; password line removed; no folder path; card unchanged`)
   rmSync(target)
   rmSync(bootIni)
+  await closeTool()
 }
 
 // Only help-bundle is pressed in this first step; the other tools are added one per commit.
-const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : ['help-bundle']
-if (ONLY.includes('help-bundle')) {
-  try { await pressHelpBundle() } catch (e) { fault('help-bundle', e.message.split('\n')[0]) }
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : ['help-bundle', 'card-health', 'check-again', 'known-problems', 'partition-map', 'hardware-compare', 'portmaster-check', 'game-test-run', 'card-speed', 'card-capacity']
+
+/** The visible text of the open tool, for judging what a person reads. */
+const screenText = async () => {
+  const all = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
+  // The open tool's own text sits between its "Help with this page" link and the "If a tool stops" line.
+  const from = all.indexOf('Help with this page')
+  const to = all.indexOf('If a tool stops', from)
+  return from >= 0 && to > from ? all.slice(from, to + 200) : all
+}
+/** Closes the open tool back to the Tools list. */
+async function closeTool() {
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click()
+}
+
+// ---- partition-map: "Map of the card" (read only) ---------------------------------------------------------------
+async function pressPartitionMap() {
+  const id = 'partition-map'
+  const start = tree(sampleCard())
+  await openTool('Map of the card')
+  await page.getByRole('button', { name: 'Look at this card again' }).click()
+  await page.waitForTimeout(1500)
+  const text = await screenText()
+  if (/couldn.t be read|could not be read/i.test(text)) fault(id, 'the map says it could not read the clean sample card')
+  else note(id, 'pass (clean case): ' + text.slice(text.indexOf('Map of the card'), text.indexOf('Map of the card') + 220))
+  if (tree(sampleCard()).join('\n') !== start.join('\n')) fault(id, 'looking at the map changed the card')
+  await closeTool()
+}
+
+// ---- card-speed: the sample card is not a real card, so the test must refuse it plainly; nothing is written -------
+async function pressCardSpeed() {
+  const id = 'card-speed'
+  const start = tree(sampleCard())
+  await openTool('How fast is this card?')
+  await page.getByRole('button', { name: 'See what the test will do' }).click()
+  await page.waitForTimeout(1500)
+  const text = await screenText()
+  if (/Start the test/.test(text)) note(id, 'not pressed: the sample card offered a test; the preview size must be checked first')
+  else note(id, 'refused on the sample card, as it should: ' + text.slice(text.indexOf('The sample card') , text.indexOf('The sample card') + 80))
+  if (tree(sampleCard()).join('\n') !== start.join('\n')) fault(id, 'the preview changed the card')
+  await closeTool()
+}
+
+// ---- card-capacity: stop at the question (Continue) and go Back; nothing is written -------------------------------
+async function pressCardCapacity() {
+  const id = 'card-capacity'
+  const start = tree(sampleCard())
+  await openTool("Is this card's size real?")
+  await page.getByRole('button', { name: 'Check how much this card really holds' }).click()
+  await page.getByText(/not a card, so there is nothing to test|Continue/).first().waitFor()
+  if (/not a card, so there is nothing to test/.test(await screenText())) {
+    note(id, 'refused plainly on the sample card ("This is a folder on this computer, not a card"); the question needs a real card, not pressed')
+    await page.getByRole('button', { name: 'Back' }).first().click()
+    if (tree(sampleCard()).join('\n') !== start.join('\n')) fault(id, 'opening the tool changed the card')
+    return closeTool()
+  }
+  await page.getByRole('button', { name: 'Continue' }).waitFor()
+  note(id, 'stopped at its question, not written: ' + (await screenText()).slice(0, 200))
+  await page.getByRole('button', { name: 'Back' }).first().click()
+  if (tree(sampleCard()).join('\n') !== start.join('\n')) fault(id, 'the card changed before the test was started')
+  await closeTool()
+}
+
+// ---- portmaster-check: clean sample card (no PortMaster) must say so plainly ------------------------------------
+async function pressPortmasterCheck() {
+  const id = 'portmaster-check'
+  await openTool('Check PortMaster')
+  const ports = join(sampleCard(), 'EASYROMS', 'ports')
+  const sh = existsSync(ports) ? rd(ports).filter((n) => n.endsWith('.sh')) : []
+  for (const n of sh) console.log(`  on card: ${n} is ${statSync(join(ports, n)).size} bytes, first bytes ${JSON.stringify(readFileSync(join(ports, n)).subarray(0, 24).toString('latin1'))}`)
+  await page.getByRole('button', { name: 'Check PortMaster' }).click()
+  await page.waitForTimeout(2000)
+  const text = await screenText()
+  note(id, (/couldn.t be read|could not be read/i.test(text) ? 'fault: says it could not read: ' : 'shown: ') + text.slice(0, 420))
+  await closeTool()
+}
+
+// ---- game-test-run: without the test system it must say what is missing -------------------------------------------
+async function pressGameTestRun() {
+  const id = 'game-test-run'
+  await openTool('Game test run')
+  await page.waitForTimeout(1500)
+  note(id, 'opened, no button to press on this screen: ' + (await screenText()).slice(0, 260))
+  await closeTool()
+}
+
+// ---- known-problems: search for a word that is on the list -------------------------------------------------------
+async function pressKnownProblems() {
+  const id = 'known-problems'
+  await openTool('Known problems')
+  const box = page.getByRole('searchbox').or(page.getByRole('textbox')).first()
+  await box.fill('black screen')
+  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.waitForTimeout(800)
+  note(id, 'searched "black screen": ' + (await screenText()).slice(0, 240))
+  await closeTool()
+}
+
+const PRESS = { 'help-bundle': pressHelpBundle, 'partition-map': pressPartitionMap, 'card-speed': pressCardSpeed, 'card-capacity': pressCardCapacity, 'portmaster-check': pressPortmasterCheck, 'game-test-run': pressGameTestRun, 'known-problems': pressKnownProblems, 'check-again': pressCheckAgain, 'card-health': pressCardHealth, 'hardware-compare': pressHardwareCompare }
+for (const id of ONLY) {
+  if (!PRESS[id]) continue
+  await page.getByText('Back to tools', { exact: true }).click().catch(() => {})
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click().catch(() => {})
+  try { await PRESS[id]() } catch (e) { await page.screenshot({ path: join(outDir, id + '-fail.png') }); fault(id, e.message.split('\n')[0] + ' | ' + (await screenText()).slice(0, 200)) }
 }
 
 if (errors.length) console.log('page errors: ' + errors.join(' | '))
