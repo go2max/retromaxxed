@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../../core/card-messages'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GameFix } from '../../../core/handheld-types'
 import type { BackupProgress, UndoOutcome } from '../../../core/types'
@@ -53,6 +54,7 @@ function resultOf(outcome: ProblemsFix | null, label: string): FixResult {
 
 const UNDO_WORDS: Record<Extract<UndoOutcome, { status: 'failed' }>['reason'], string> = {
   'changed-since-preview': 'Something on the card changed since, so nothing was put back.',
+  'other-card': NOT_THIS_CARD,
   'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': WRITE_PROTECTED,
   'card-removed': REMOVED_TEXT,

@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../../../core/card-messages'
 import { useEffect, useState } from 'react'
 import type { ToolResult } from '../../../../core/tool-types'
 import { problemText, type ToolScreen, type ToolScreenProps } from '../index'
@@ -78,6 +79,7 @@ interface RenamePreviewValue {
 const RENAME_FAILED: Record<string, string> = {
   'no-room': 'There is not enough free space on the card for the copies, so nothing was changed. Free some space and try again.',
   'changed-since-preview': 'Something on the card changed since this preview, so nothing was changed. Make a new preview.',
+  'other-card': NOT_THIS_CARD,
   'card-removed': 'The card was removed, so nothing was changed.'
 }
 

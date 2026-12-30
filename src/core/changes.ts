@@ -1,3 +1,4 @@
+import { cardMark } from './card-mark'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rmdir, statfs, unlink, lstat } from 'node:fs/promises'
@@ -243,10 +244,11 @@ async function exclusive<T>(run: () => Promise<T>, refused: T): Promise<T> {
  * Which games partition each preview was made for. A plan carries no partition, so when a card has two
  * games partitions, apply needs this to know which one to use. Lost on restart, which is safe: apply then refuses.
  */
-const previews = new Map<string, { label: string | null; kind: PlanKind }>()
+/** Each preview's card mark (see card-mark.ts): applying it is refused when the card in the slot is another card. */
+const previews = new Map<string, { label: string | null; kind: PlanKind; mark: string }>()
 
-function remember(planId: string, label: string | null, kind: PlanKind = 'set-aside'): void {
-  previews.set(planId, { label, kind })
+function remember(planId: string, label: string | null, kind: PlanKind, drive: Drive): void {
+  previews.set(planId, { label, kind, mark: cardMark(drive) })
   if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!)
 }
 
@@ -350,7 +352,7 @@ export async function planArchive(drive: Drive, gameIds: string[]): Promise<Chan
   }
 
   if (steps.length === 0) return emptyPlan(id, [...skipped, ...notes])
-  remember(id, target.label)
+  remember(id, target.label, 'set-aside', drive)
   return {
     id,
     title: titleFor(games),
@@ -456,7 +458,7 @@ export async function planSetAsideWithSaves(
   const allSkipped = [...setAside.skipped, ...skipped]
   if (steps.length === 0) return { setAside, saves: null, skipped: allSkipped }
   const id = newChangeId()
-  remember(id, label, 'save-move')
+  remember(id, label, 'save-move', drive)
   const saves: ChangePlan = {
     id,
     title: `Move ${steps.length} ${steps.length === 1 ? 'save' : 'saves'} next to the kept copy`,
@@ -691,7 +693,7 @@ export async function planMoveToFolder(drive: Drive, gameId: string, folder: str
   if (saves.length > 0) {
     skipped.push('Save files stay in their old folder, so the game may not find its save in the new one.')
   }
-  remember(id, owner.partition.label, 'move')
+  remember(id, owner.partition.label, 'move', drive)
   return {
     id,
     title: `Move ${game.title} to the ${consoleName(folder)} folder`,
@@ -818,7 +820,7 @@ export async function planFiles(
     }
   }
   if (steps.length === 0) return { id, title, steps: [], bytes: 0, skipped }
-  remember(id, target.label, options.refuseOccupied ? 'files-guarded' : 'files')
+  remember(id, target.label, options.refuseOccupied ? 'files-guarded' : 'files', drive)
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped }
 }
 
@@ -869,7 +871,7 @@ export async function planThemeFolder(drive: Drive, themeName: string): Promise<
     bytes: f.size,
     modifiedMs: f.mtimeMs
   }))
-  remember(id, partitions[0]!.label, 'set-aside')
+  remember(id, partitions[0]!.label, 'set-aside', drive)
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped: [] }
 }
 
@@ -1532,6 +1534,9 @@ async function readRecordAt(path: string, id: string): Promise<StoredRecord | nu
 
 async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress, group?: ChangeGroupTag): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
+  // The card in the slot must be the card the preview was made on. Checked first: nothing is read or written before it.
+  const seen = previews.get(typeof (plan as { id?: unknown })?.id === 'string' ? (plan as { id: string }).id : '')
+  if (seen && seen.mark !== cardMark(drive)) return failed('other-card')
   const kind = previews.get(typeof (plan as { id?: unknown })?.id === 'string' ? (plan as { id: string }).id : '')?.kind ?? 'set-aside'
   const valid = validatePlan(plan, kind)
   if (valid === null) return failed('other')

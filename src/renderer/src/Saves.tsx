@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../core/card-messages'
 import { SaveRepairs } from './SaveRepairs'
 import { CardFileListNotice, useFileListStatus } from './CardFileListNotice'
 import { KeepChoiceLine } from './KeepSavesAsk'
@@ -34,6 +35,7 @@ const FILE_WORDS: Record<RestoreItem['files'][number]['action'], string> = {
 
 const FAILURES: Record<string, string> = {
   'changed-since-preview': 'The card changed after this preview, so nothing was put back. Make a new preview.',
+  'other-card': NOT_THIS_CARD,
   'read-only': 'This card is write-protected, so nothing was put back. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged, so nothing was put back. Plug it back in and try again.',
   'no-room': "The card doesn't have enough free room, so nothing was put back.",

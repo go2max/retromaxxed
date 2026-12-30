@@ -9,8 +9,10 @@
  */
 import type { Drive } from './types'
 import { fingerprintOfSizes } from './save-vault'
+import { NOT_THIS_CARD } from './card-messages'
 
-export const NOT_THIS_CARD = 'This is not the card you looked at. Nothing was changed.'
+export { NOT_THIS_CARD }
+
 export const CARD_GONE = 'This card is no longer plugged in. Nothing was changed.'
 
 /** The mark of the card in this slot right now. Equal marks mean the same card, as far as the system can tell. */

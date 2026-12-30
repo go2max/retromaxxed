@@ -69,6 +69,13 @@ export function toolRunsOn(): Array<{ toolId: string; driveId: string }> {
   })
 }
 
+/** The jobs running on a card right now (reading or changing): the name the person sees, and the tool's id for Stop. */
+export function toolsOnCard(driveId: string): Array<{ job: string; toolId: string }> {
+  return toolRunsOn()
+    .filter((run) => run.driveId === driveId)
+    .map((run) => ({ job: jobWords(run.toolId), toolId: run.toolId }))
+}
+
 /** Stops every running tool at its next safe point (the end of the file in hand). Used when the app is asked to quit. */
 export function cancelAllTools(): void {
   for (const set of running.values()) for (const controller of set) controller.abort()

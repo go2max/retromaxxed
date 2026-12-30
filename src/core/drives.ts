@@ -83,7 +83,7 @@ interface WindowsDisk {
   bus: string | null
   size: number | null
   system: boolean
-  partitions: { letter: string | null; label: string | null; filesystem: string | null; size: number | null }[]
+  partitions: { letter: string | null; label: string | null; filesystem: string | null; size: number | null; uniqueId?: string | null }[]
 }
 
 const WINDOWS_SCRIPT = `
@@ -94,7 +94,7 @@ $disks = @(Get-Disk | ForEach-Object {
   $parts = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | ForEach-Object {
     $volume = $_ | Get-Volume -ErrorAction SilentlyContinue
     $letter = if ([int]$_.DriveLetter -ne 0) { [string]$_.DriveLetter } else { $null }
-    @{ letter = $letter; label = $volume.FileSystemLabel; filesystem = $volume.FileSystem; size = $_.Size }
+    @{ letter = $letter; label = $volume.FileSystemLabel; filesystem = $volume.FileSystem; size = $_.Size; uniqueId = $volume.UniqueId }
   })
   @{ number = $disk.Number; name = $disk.FriendlyName; bus = [string]$disk.BusType; size = $disk.Size
      system = [bool]($disk.IsBoot -or $disk.IsSystem); partitions = $parts }
@@ -126,7 +126,9 @@ export function parseWindows(json: string): Drive[] {
       label: p.label || null,
       filesystem: p.filesystem || null,
       size: p.size,
-      mountPath: p.letter ? `${p.letter}:\\` : null
+      mountPath: p.letter ? `${p.letter}:\\` : null,
+      // The volume's GUID path from Get-Volume (it stays with the volume when the letter changes). Missing: the card is weak.
+      ...(p.uniqueId ? { volumeId: p.uniqueId } : {})
     }))
   }))
 }
@@ -154,6 +156,10 @@ export interface MacInfo {
   FilesystemType?: string
   /** Only for a partition: the full name of its format, such as "MS-DOS FAT32". */
   FilesystemName?: string
+  /** Only for a volume: the volume's own id (exFAT and FAT volumes have one made from their serial). Apple's diskutil info key. */
+  VolumeUUID?: string
+  /** Only for a partition: the partition's id from its table, used when the volume has none. */
+  PartitionUUID?: string
 }
 
 /**
@@ -204,6 +210,12 @@ export async function listMac(which = 'physical'): Promise<Drive[]> {
   return parseMac(list, infos)
 }
 
+/** The volume id of a partition from its info: VolumeUUID, else PartitionUUID. Nothing when neither is there (the card is weak). */
+function volumeIdPart(info: MacInfo | undefined): { volumeId?: string } {
+  const id = (info?.VolumeUUID || info?.PartitionUUID || '').trim()
+  return id === '' ? {} : { volumeId: id }
+}
+
 export function parseMac(list: MacList, infos: MacInfo[]): Drive[] {
   return list.AllDisksAndPartitions.map((d) => {
     const info = infos.find((i) => i.DeviceIdentifier === d.DeviceIdentifier)
@@ -223,6 +235,8 @@ export function parseMac(list: MacList, infos: MacInfo[]): Drive[] {
         filesystem: macFormat(p.Content, infos.find((i) => i.DeviceIdentifier === p.DeviceIdentifier)),
         size: p.Size ?? null,
         mountPath: p.MountPoint || null,
+        // The volume's id from the same `diskutil info` call as its format (no extra command). Missing: the card is weak.
+        ...volumeIdPart(infos.find((i) => i.DeviceIdentifier === p.DeviceIdentifier)),
         // The identifier the computer's own check is given (see system-check.ts). Only from this listing.
         device: p.DeviceIdentifier ? `/dev/${p.DeviceIdentifier}` : null
       }))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cardMark, checkSameCard, isStrongMark, NOT_THIS_CARD, CARD_GONE } from '../src/core/card-mark'
-import { parseLsblk } from '../src/core/drives'
+import { parseLsblk, parseMac, parseWindows } from '../src/core/drives'
 import { cardFolderName } from '../src/core/save-vault'
 import type { Drive } from '../src/core/types'
 
@@ -54,5 +54,34 @@ describe('two cards of the same size and label', () => {
     const a = card('/dev/sdb', 'AAAA-1111')
     const b = card('/dev/sdc', 'BBBB-2222')
     expect(cardFolderName(a)).not.toBe(cardFolderName(b))
+  })
+})
+
+describe('the platform ids come from the listings already made', () => {
+  it('reads a Mac volume id from the diskutil info of the partition, and leaves it out when there is none', () => {
+    const list = { AllDisksAndPartitions: [{ DeviceIdentifier: 'disk4', Size: 16000000000, Partitions: [
+      { DeviceIdentifier: 'disk4s1', VolumeName: 'EASYROMS', MountPoint: '/Volumes/EASYROMS', Content: 'Microsoft Basic Data', Size: 16000000000 },
+      { DeviceIdentifier: 'disk4s2', VolumeName: 'OTHER', Content: 'Microsoft Basic Data', Size: 1000 }
+    ] }] }
+    const infos = [
+      { DeviceIdentifier: 'disk4s1', FilesystemType: 'exfat', VolumeUUID: '1A2B-3C4D' },
+      { DeviceIdentifier: 'disk4s2', FilesystemType: 'exfat' }
+    ]
+    const [drive] = parseMac(list as never, infos as never)
+    expect(drive?.partitions[0]?.volumeId).toBe('1A2B-3C4D')
+    expect(drive?.partitions[1]?.volumeId).toBeUndefined()
+    expect(isStrongMark(drive as Drive)).toBe(false)
+  })
+
+  it('reads a Windows volume GUID from the existing Get-Volume query, and leaves it out when it is not there', () => {
+    const json = JSON.stringify([
+      { number: 2, name: 'SD', bus: 'USB', size: 16000000000, system: false, partitions: [
+        { letter: 'E', label: 'EASYROMS', filesystem: 'exFAT', size: 16000000000, uniqueId: '\\\\?\\Volume{1111-2222}\\' },
+        { letter: null, label: null, filesystem: null, size: 1000 }
+      ] }
+    ])
+    const [drive] = parseWindows(json)
+    expect(drive?.partitions[0]?.volumeId).toBe('\\\\?\\Volume{1111-2222}\\')
+    expect(drive?.partitions[1]?.volumeId).toBeUndefined()
   })
 })

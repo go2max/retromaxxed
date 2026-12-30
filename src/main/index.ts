@@ -72,7 +72,7 @@ import { isFlashRunning } from '../core/flash'
 import { appBusy, appLocks, claimApp, releaseApp } from './app-busy'
 import { moveReading } from './move'
 import { handheldChecking } from './handheld'
-import { cancelAllTools, toolRunsOn, toolsRunning } from './tools'
+import { cancelAllTools, toolRunsOn, toolsOnCard, toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerComputerRegion } from './computer-region'
@@ -639,7 +639,10 @@ ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ statu
 ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome> => {
   if (id === 'sample') return { status: 'done' }
   // A tool running on this card, reading or changing it, keeps it in: the card is not taken out from under it.
-  if (toolRunsOn().some((run) => run.driveId === id)) return { status: 'in-use' }
+  if (typeof id === 'string') {
+    const running = toolsOnCard(id)
+    if (running.length > 0) return { status: 'in-use', tool: running[0] }
+  }
   if (!claimApp()) return { status: 'busy' }
   try {
     const drive = await findDrive(id)
