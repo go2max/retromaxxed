@@ -63,6 +63,8 @@ export interface CardSeen {
    * same start). Lets a stop, a declined password or a failed write go on without a second ERASE on that card.
    */
   isAcceptedCard?: boolean
+  /** True when the card has no partition table at all (a blank card). Only changes the words of the "can't tell" refusal. */
+  noPartitions?: boolean
 }
 
 export interface NewCardsContext {
@@ -105,7 +107,7 @@ export interface NewCardsState {
 
 export type NewCardsEvent =
   | { type: 'card-seen'; card: CardSeen }
-  | { type: 'use-copy'; recordOk: boolean }
+  | { type: 'use-copy'; recordOk: boolean; own?: boolean }
   | { type: 'room'; ok: boolean; needed: number; free: number }
   | { type: 'type-erase'; text: string }
   | { type: 'start' }
@@ -162,6 +164,7 @@ export function initialState(): NewCardsState {
 export const LABEL = {
   copy: 'Copy the old card',
   use: 'Use a copy I already have',
+  chooseAnother: 'Choose another copy',
   write: 'Write this card',
   start: 'Start again',
   goOn: 'Go on',
@@ -182,6 +185,13 @@ export function sizeText(bytes: number): string {
 
 function trimNumber(n: number): string {
   return n >= 10 ? String(Math.round(n)) : String(Math.round(n * 10) / 10)
+}
+
+/** The refusal for a card whose layout can't be told. A blank card (no partitions) is told what to do; nothing is loosened. */
+function unknownCardWhy(card: CardSeen): string {
+  const base = "I can't tell what is on this card, so I won't use it as a new card. Nothing was changed on it."
+  if (card.noPartitions !== true) return base
+  return `${base} This card has no partitions yet. Format it as exFAT with your computer's own tool, then put it in again.`
 }
 
 /**
@@ -210,7 +220,7 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     if (ctx.lookPending === true && card.isSystemCardOfThisRun === true && card.layout === 'system') {
       return { ok: true, why: 'This is the system card we wrote. I will finish copying its look.' }
     }
-    if (card.layout === 'unknown') return { ok: false, why: "I can't tell what is on this card, so I won't use it as a new card. Nothing was changed on it." }
+    if (card.layout === 'unknown') return { ok: false, why: unknownCardWhy(card) }
     if (card.layout !== 'empty') return { ok: false, why: 'This card has files on it, so it may be a system card. Put in an empty card for the system.' }
     if (card.sizeBytes < ctx.minSystemBytes) {
       return { ok: false, why: `This card is ${sizeText(card.sizeBytes)}. The system needs at least ${sizeText(ctx.minSystemBytes)}. Put in a bigger card.` }
@@ -222,7 +232,7 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     if (ctx.gamesPending === true && card.isGamesCardOfThisRun === true) {
       return { ok: true, why: 'This is the games card we made. I will finish copying its games.' }
     }
-    if (card.layout === 'unknown') return { ok: false, why: "I can't tell what is on this card, so I won't use it as a new card. Nothing was changed on it." }
+    if (card.layout === 'unknown') return { ok: false, why: unknownCardWhy(card) }
     if (card.isSystemCardOfThisRun === 'unknown') {
       return { ok: false, why: "I couldn't tell whether this is the card we just made, so I won't use it. Nothing was changed on it." }
     }
@@ -301,7 +311,11 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
   if (event.type === 'use-copy') {
     if (s.step !== 'old-card' || (s.phase !== 'waiting-for-card' && s.phase !== 'card-refused')) return s
     if (!event.recordOk) return { ...s, reason: "This copy doesn't have a record that matches it. Choose another copy, or copy the old card again." }
-    return { ...s, phase: 'done', oldCopyReady: true, card: null, reason: 'Your copy of the old card is ready. Its record was checked.' }
+    // A copy the person had was never made by this app, so nothing says it was checked against its card.
+    const reason = event.own === true
+      ? "Your copy of the old card is ready. I can't tell whether this copy was checked against its card."
+      : 'Your copy of the old card is ready. Its record was checked.'
+    return { ...s, phase: 'done', oldCopyReady: true, card: null, reason }
   }
 
   if (event.type === 'room') {
@@ -437,7 +451,9 @@ export interface PageView {
   /** The one main (green) button, or null when there is nothing to press. */
   button: { id: 'copy' | 'erase' | 'start' | 'stop' | 'next' | 'eject-again' | 'use-copy' | 'skip'; label: string; enabled: boolean } | null
   /** A quiet side route, shown as a link beside the main button. Null when none. */
-  side: { id: 'use-copy' | 'next'; label: string } | null
+  side: { id: 'use-copy' | 'choose-copy' | 'next'; label: string } | null
+  /** A second quiet route, shown after side: "Choose another copy" beside "Use the copy from <date>". Absent or null when none. */
+  extraSide?: { id: 'choose-copy'; label: string } | null
   /** True when the card put in was turned away: the page shows the reason beside the card that was tried. */
   refused: boolean
   /** The reason in plain words. Empty when none. */
@@ -484,7 +500,7 @@ export function gamesTiming(bytes: number | null): string {
 }
 
 /** The page for the state. Plain words only. Every quoted name is a button on this page (test/new-cards-page.test.ts). */
-export function pageFor(state: NewCardsState): PageView {
+export function pageFor(state: NewCardsState, savedCopyMadeOn: string | null = null): PageView {
   const stepNumber = NEW_CARD_STEPS.indexOf(state.step) + 1
   const cardStep = state.step === 'old-card' || state.step === 'system-card' || state.step === 'games-card'
   // A step that was stopped, or whose card was taken out, has no card after the app was closed: the list is shown again,
@@ -504,7 +520,11 @@ export function pageFor(state: NewCardsState): PageView {
       timing: state.phase === 'done' ? null : TIMING['old-card'],
       button: oldCardButton(state),
       slots: slotsFor(state),
-      side: state.phase === 'waiting-for-card' ? { id: 'use-copy', label: LABEL.use } : null,
+      // The copy this page made before comes first, when there is one; any other copy is chosen with the file dialog.
+      side: state.phase === 'waiting-for-card'
+        ? savedCopyMadeOn ? { id: 'use-copy', label: `Use the copy from ${savedCopyMadeOn}` } : { id: 'choose-copy', label: LABEL.use }
+        : null,
+      extraSide: state.phase === 'waiting-for-card' && savedCopyMadeOn ? { id: 'choose-copy', label: LABEL.chooseAnother } : null,
       refused,
       details: state.phase === 'done' ? [] : [
         'Reads the whole card into one copy file on this computer.',

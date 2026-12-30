@@ -5,7 +5,7 @@
  *
  * The pure steps are in src/core/new-cards.ts. The writes are behind NewCardsWork, so the flow can be tested with fakes.
  */
-import { ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
@@ -48,6 +48,7 @@ import { allConsoles } from '../core/consoles'
 import { listDrives } from '../core/drives'
 import { markNeverIndex } from '../core/never-index'
 import { measureNewCard, type NewCardSpeed } from '../core/new-cards-speed'
+import { checkOwnCopy } from '../core/own-copy'
 import type { CommandRunner } from '../core/flash/platform'
 
 /** The first MB of a card or a copy: the same bytes for the same card, used to tell cards apart. */
@@ -63,6 +64,21 @@ export interface CopyRef {
   /** SHA-256 of the copy's first MB, read from the copy file (not from a card). */
   head: string
   source: CardPrint
+  /** The date the app made this copy (yyyy-mm-dd). Not set for a copy the person already had. */
+  madeOn?: string
+  /**
+   * A copy the person already had (issue #365), chosen with the file dialog. It has no record and no check against its
+   * card; copyIsGood also compares the file's modified time, so a change anywhere in it is noticed.
+   */
+  own?: boolean
+  /** The file's modified time when it was chosen. Only for an own copy. */
+  mtimeMs?: number
+}
+
+/** When the app made its own copy, for the page. Copies from before `madeOn` was kept have the day in their file name. */
+export function copyDate(copy: CopyRef | null): string | null {
+  if (!copy || copy.own === true) return null
+  return copy.madeOn ?? /old-card-(\d{4}-\d{2}-\d{2})/.exec(copy.file)?.[1] ?? 'earlier'
 }
 
 export function printOf(drive: Drive): CardPrint {
@@ -196,6 +212,8 @@ export interface NewCardsView {
 export type WindowEvent =
   | { type: 'check-card'; driveId: string }
   | { type: 'use-copy' }
+  /** Opens the system's file dialog (main process) for a copy the person already has. Never sent with a path. */
+  | { type: 'choose-copy' }
   | { type: 'type-erase'; text: string }
   | { type: 'start' }
   | { type: 'stop' }
@@ -206,6 +224,24 @@ export type WindowEvent =
   | { type: 'start-over' }
   | { type: 'recheck-room' }
   | { type: 'practice-pull'; driveId: string }
+  /** Made in the main process from the dialog's answer (null: cancelled). Never sent by the window (not in WINDOW_TYPES). */
+  | { type: 'copy-picked'; file: string | null }
+
+/**
+ * The system's file dialog for a copy the person already has: .img only, read by the app and never written.
+ * The window never gets the path: this returns it to the main process only. Cancelled: null.
+ */
+export async function pickCopyFile(owner: BrowserWindow | null): Promise<string | null> {
+  const options: OpenDialogOptions = {
+    title: 'Choose a copy of the old card',
+    properties: ['openFile'],
+    filters: [{ name: 'Card image', extensions: ['img'] }]
+  }
+  const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+  const path = picked.filePaths[0]
+  if (picked.canceled || !path) return null
+  return path
+}
 
 const SAVED_FILE = 'new-cards.json'
 
@@ -279,7 +315,8 @@ export async function seenFor(
     isSystemCardOfThisRun,
     isGamesCardOfThisRun,
     readable,
-    isAcceptedCard
+    isAcceptedCard,
+    noPartitions: drive.partitions.length === 0
   }
 }
 
@@ -333,7 +370,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   let queue: Promise<unknown> = apply({ type: 'app-restarted' })
 
   const view = (): NewCardsView => ({
-    page: pageFor(saved_.state),
+    page: pageFor(saved_.state, copyDate(saved_.copy)),
     progress: saved_.state.phase === 'working' ? saved_.state.progress : null,
     // The speed results are not measured from this flow yet (see the work log): null until they are.
     compare: null,
@@ -491,7 +528,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
         if (fresh) await host.afterWrite?.(drive, fresh).catch(() => undefined)
       }
       if (kind === 'old') {
-        if (outcome.file && outcome.head) saved_ = { ...saved_, copy: { file: outcome.file, cardBytes: drive.size ?? 0, head: outcome.head, source: printOf(drive) } }
+        if (outcome.file && outcome.head) saved_ = { ...saved_, copy: { file: outcome.file, cardBytes: drive.size ?? 0, head: outcome.head, source: printOf(drive), madeOn: dateStamp(new Date()) } }
         await apply({ type: 'finished', checked: outcome.checked })
         return
       }
@@ -570,8 +607,23 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
           return
         }
         const good = await host.work.copyIsGood(copy)
-        if (!good) notice = "The copy of the old card is missing or changed, so it can't be used. Copy the old card again."
-        return apply({ type: 'use-copy', recordOk: good })
+        if (!good) notice = copy.own === true ? "The copy you chose is missing or changed, so it can't be used. Choose it again." : "The copy of the old card is missing or changed, so it can't be used. Copy the old card again."
+        return apply({ type: 'use-copy', recordOk: good, own: copy.own === true })
+      }
+      case 'choose-copy':
+        // Answered by the dialog in newcards:event, which sends 'copy-picked' with the answer. Nothing to do here.
+        return
+      case 'copy-picked': {
+        // The dialog's answer. Cancelled: nothing changes. Chosen: the file is checked (read only) before it counts.
+        if (event.file === null) return
+        const verdict = await checkOwnCopy(event.file)
+        if (!verdict.ok) {
+          notice = verdict.reason
+          return
+        }
+        const f = verdict.facts
+        saved_ = { ...saved_, copy: { file: f.file, cardBytes: f.cardBytes, head: f.head, source: { id: '', size: f.print.size, partitions: f.print.partitions }, own: true, mtimeMs: f.mtimeMs } }
+        return apply({ type: 'use-copy', recordOk: true, own: true })
       }
       case 'type-erase':
         await apply({ type: 'type-erase', text: event.text })
@@ -762,7 +814,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
 export type NewCardsController = ReturnType<typeof createNewCards>
 
-const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'finish', 'start-over', 'recheck-room', 'practice-pull'])
+const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'choose-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'finish', 'start-over', 'recheck-room', 'practice-pull'])
 
 /** Checks what the window sent. Unknown types and bad ids are refused. */
 export function parseWindowEvent(raw: unknown): WindowEvent | null {
@@ -802,12 +854,14 @@ export function registerNewCardsHandlers(real: NewCardsHost, practice: NewCardsH
   })
   // The start page asks, before anything is shown: were the steps started and not finished? Read only, real cards only.
   ipcMain.handle('newcards:status', async (): Promise<{ halfway: boolean }> => (await startNewCards(real)).status())
-  ipcMain.handle('newcards:event', async (_e, raw: unknown): Promise<NewCardsView> => {
+  ipcMain.handle('newcards:event', async (e, raw: unknown): Promise<NewCardsView> => {
     const host = hostFor(raw)
     if (host.practice) await ensurePracticeCards(host.dataFolder())
     const event = parseWindowEvent(raw)
     const controller = await startNewCards(host)
     if (!event) return { ...controller.view(), notice: 'That choice is not known. Nothing was changed.' }
+    // The dialog runs here, in the main process. Only its answer (a path, or null) goes on, never to the window.
+    if (event.type === 'choose-copy') return controller.event({ type: 'copy-picked', file: await pickCopyFile(BrowserWindow.fromWebContents(e.sender)) })
     // The write gate, before anything is dispatched: a card the file-list check blocks is never written.
     if (event.type === 'start') {
       const target = await controller.writeTarget()
@@ -828,7 +882,7 @@ export interface RealDeps {
   /** The composed-job writer is on when the flashing switch is on. */
   flashingEnabled?: boolean
   /**
-   * The write switch. Left out by the app (so NEW_CARDS_WRITES_ENABLED, false, decides). Tests pass true to reach the
+   * The write switch. Left out by the app (so NEW_CARDS_WRITES_ENABLED decides). Tests pass true to reach the
    * real work with a fake helper; nothing in the app passes it.
    */
   writesEnabled?: boolean
@@ -897,6 +951,22 @@ export interface SetUpStep {
   startedMs: number
 }
 
+/**
+ * Is the copy still the file that was checked: the same size, and for a copy the person had, the same modified time, and
+ * the same first MB. Read only. A file that is gone or changed is not good.
+ */
+export async function copyFileIsGood(copy: CopyRef): Promise<boolean> {
+  try {
+    const info = await stat(copy.file)
+    if (!info.isFile() || info.size !== copy.cardBytes) return false
+    if (copy.own === true && info.mtimeMs !== copy.mtimeMs) return false
+  } catch {
+    return false
+  }
+  const head = await headHash(() => open(copy.file, 'r'))
+  return head === copy.head
+}
+
 /** Adds the afterStep hook to each step of the set-up. The steps' own answers are passed on unchanged. */
 export function withStepHistory(work: NewCardsWork, afterStep?: (step: SetUpStep) => Promise<void>): NewCardsWork {
   if (!afterStep) return work
@@ -955,16 +1025,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       if (!report) return 'unknown'
       return layoutFromScan({ layout: report.layout, empty: report.empty, family: report.system.family })
     },
-    async copyIsGood(copy) {
-      try {
-        const info = await stat(copy.file)
-        if (!info.isFile() || info.size !== copy.cardBytes) return false
-      } catch {
-        return false
-      }
-      const head = await headHash(() => open(copy.file, 'r'))
-      return head === copy.head
-    },
+    copyIsGood: copyFileIsGood,
     async copyOld(drive, folder, progress, signal) {
       if (!enabled) return { status: 'not-available' }
       const free = await (deps.freeBytes ?? freeBytesOf)(folder)
@@ -1022,6 +1083,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
         sourceCard: copy.source,
         minCardBytes: deps.minCardBytes,
         verify: true,
+        ownCopy: copy.own === true,
         token,
         onProgress: (done, total) => progress({ stage: 'writing', done, total })
       })
@@ -1076,7 +1138,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
         await markNeverIndex(mount, deps.platform).catch(() => 'failed' as const)
         await deps.afterFormat?.(after).catch(() => undefined)
       }
-      return copyGamesTo(copy.file, mount, print, progress, signal, changedNow)
+      return copyGamesTo(copy.file, mount, print, progress, signal, changedNow, copy.own === true)
     },
     async copyLook(drive, copy, progress, signal) {
       if (!enabled) return { status: 'not-available' }
@@ -1087,6 +1149,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       }
       const r = await copyLookFromCopy(copy.file, games.mountPath, {
         includeTools: true,
+        ownCopy: copy.own === true,
         signal,
         onProgress: (p) => progress({ stage: 'look', done: p.files, total: p.totalFiles })
       })
@@ -1112,8 +1175,8 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
  * Fills a games card from the copy, with the fill engine: saves first, then the rest. Each run is counted; the read back
  * compares every planned file with its stored SHA-256. A file that does not read back is forgotten, so going on copies it again.
  */
-export async function copyGamesTo(copyFile: string, mount: string, print: CardPrint | null, progress: WorkProgress, signal: AbortSignal, before: Touched = 'no'): Promise<WorkOutcome> {
-  const plan = await planFillFromCopy(copyFile, mount)
+export async function copyGamesTo(copyFile: string, mount: string, print: CardPrint | null, progress: WorkProgress, signal: AbortSignal, before: Touched = 'no', ownCopy = false): Promise<WorkOutcome> {
+  const plan = await planFillFromCopy(copyFile, mount, { ownCopy })
   // Games are written from the first file on. A stop or failure with nothing copied yet may still have begun one: can't tell.
   const touchedAfter = (copied: number): Touched => (before === 'partly' || copied > 0 ? 'partly' : 'unknown')
   try {
