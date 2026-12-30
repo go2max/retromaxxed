@@ -281,7 +281,7 @@ function problemOf(size: number, bytes: Buffer | null, parsed: boolean): DtbProb
 
 export async function scanBoot(
   folder: string
-): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; otherFiles: BootOtherFile[]; files: string[]; unlisted: string[] }> {
+): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; otherFiles: BootOtherFile[]; files: string[]; unlisted: string[]; missingInUse: string[] }> {
   const names = await readdir(folder)
   const iniName = names.find((n) => n.toLowerCase() === 'boot.ini')
   const ini = iniName ? await readFile(join(folder, iniName), 'utf8').catch(() => '') : ''
@@ -306,7 +306,10 @@ export async function scanBoot(
     dtbs.push(file)
   }
   const { files: otherFiles, unlisted } = await otherBootFiles(folder)
-  return { dtbs, hasBootIni: iniName !== undefined, otherFiles, files: names, unlisted }
+  // Hardware files that boot.ini loads but that are not on the card: the card can't start with them.
+  const present = new Set(names.filter(isDtb).map((n) => n.toLowerCase()))
+  const missingInUse = [...active].filter((n) => !present.has(n))
+  return { dtbs, hasBootIni: iniName !== undefined, otherFiles, files: names, unlisted, missingInUse }
 }
 
 /** One row of the card's folder list. Unknown folders have no games and are never read. */

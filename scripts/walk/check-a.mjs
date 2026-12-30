@@ -389,7 +389,7 @@ async function pressCheckUp(page, app) {
 }
 
 const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify, 'card-errors': pressCardErrors, 'start-up-check': pressStartUp, 'black-screen': pressBlackScreen, 'check-up': pressCheckUp }
-const THESE = ['check-up']
+const THESE = ['why-no-save', 'bios-check', 'arcade-sets', 'verify-games', 'card-errors', 'start-up-check', 'black-screen', 'check-up']
 
 const results = []
 let faults = 0
