@@ -197,6 +197,7 @@ const api = {
   format: formatApi,
   download: downloadApi,
   helpLevel: helpLevelApi,
+  computerRegion: { get: (): Promise<{ country: string | null; region: string | null }> => ipcRenderer.invoke('region:computer') },
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
   cardFileList: (id: string): Promise<import('../core/write-gate').FileListStatus | null> => ipcRenderer.invoke('cards:file-list', id),

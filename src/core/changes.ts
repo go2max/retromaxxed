@@ -8,6 +8,7 @@ import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
 import { isThemeName } from './theme-name'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
+import { saveFollowFor } from './copy-save-check'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
 import { WriteNotProven, writeVerified } from './verified-write'
@@ -50,6 +51,8 @@ export const MAX_CHANGE_FILES = MAX_STEPS
 /** FAT and exFAT store times in 2-second steps. */
 const MTIME_TOLERANCE_MS = 2000
 const PROTECTED_FOLDERS = PSP_SAVE_FOLDERS
+/** The only save files a save move may rename: battery saves, as copy-save-check allows. */
+const SAVE_MOVE_EXTENSIONS: ReadonlySet<string> = new Set(['.sav', '.srm'])
 const MOVE_FAILED = "This file couldn't be moved."
 const MAX_PREVIEWS = 200
 
@@ -75,7 +78,7 @@ interface StoredRecord {
   steps: MoveStep[]
   /** Freed records: what was kept in the archive folder, and why. */
   freeKept?: FreeKept[]
-  kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'model' | 'bulk'
+  kind?: 'move' | 'save-move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'model' | 'bulk'
   /** "bulk" records: the list file beside this record (`<id>.list`), its SHA-256, file count and total bytes. */
   list?: { sha256: string; count: number; bytes: number }
   /** "occupied": a set-aside that undo refuses, before moving anything, while a different file sits in an old place. */
@@ -133,10 +136,10 @@ function validateGroupTag(raw: unknown): ChangeGroupTag | null {
   return { id, title, index: index as number, count: count as number }
 }
 
-/** Kinds whose undo a group knows: text edits, added files (unpack) and set-asides. Other kinds never carry a group. */
+/** Kinds whose undo a group knows: text edits, added files (unpack), set-asides and save moves. Other kinds never carry a group. */
 function groupable(record: StoredRecord): boolean {
   if (record.state === 'freeing' || record.state === 'freed') return false
-  return record.kind === 'edit' || record.kind === 'unpack' || record.kind === undefined
+  return record.kind === 'edit' || record.kind === 'unpack' || record.kind === 'save-move' || record.kind === undefined
 }
 
 /**
@@ -217,7 +220,7 @@ export interface TextEdit {
 }
 
 /** "files" plans set aside plain files chosen by path (planFiles), with the same refusals as every other change. */
-type PlanKind = 'set-aside' | 'move' | 'files' | 'files-guarded'
+type PlanKind = 'set-aside' | 'move' | 'save-move' | 'files' | 'files-guarded'
 
 // ---- Concurrency ----
 
@@ -355,6 +358,113 @@ export async function planArchive(drive: Drive, gameIds: string[]): Promise<Chan
     bytes: steps.reduce((sum, s) => sum + s.bytes, 0),
     skipped: [...skipped, ...notes]
   }
+}
+
+/** One save to bring along: the save of a copy being set aside is renamed next to the kept copy. */
+export interface SaveFollowIn {
+  /** Game.id of the copy being set aside. The save must belong to it. */
+  setAsideId: string
+  /** Game.id of the copy that stays. Must sit in the same folder. */
+  keptId: string
+  /** The save's file name in that folder, such as "Tetra (USA).sav". */
+  saveName: string
+}
+
+/**
+ * Plans the set-aside of copies (as planArchive does) and, separately, the rename of the save of each set-aside copy
+ * to the name the kept copy takes, when the save-check says the emulator would load it there. Two plans, so each has
+ * its own checks: put them in one change group so one Undo reverts both. Only reads and plans: nothing moves here.
+ * Nothing is overwritten: a target name already on the card is refused, with a reason in `skipped`.
+ */
+export async function planSetAsideWithSaves(
+  drive: Drive,
+  gameIds: string[],
+  follows: SaveFollowIn[]
+): Promise<{ setAside: ChangePlan; saves: ChangePlan | null; skipped: string[] }> {
+  const setAside = await planArchive(drive, gameIds)
+  const skipped: string[] = []
+  if (setAside.steps.length === 0 || follows.length === 0) return { setAside, saves: null, skipped: setAside.skipped }
+  const partitions = gamesPartitions(drive)
+  const setAsideIds = new Set(gameIds)
+  const used = new Set(setAside.steps.flatMap((s) => [s.from.toLowerCase(), s.to.toLowerCase()]))
+  const steps: MoveStep[] = []
+  let label: string | null = null
+  const folderOf = (localId: string) => (localId.includes('/') ? localId.slice(0, localId.lastIndexOf('/')) : '')
+  for (const f of follows) {
+    const owner = ownerOf(partitions, f.setAsideId)
+    const keptOwner = ownerOf(partitions, f.keptId)
+    if (!owner || !keptOwner || owner.partition !== keptOwner.partition || !owner.partition.mountPath) {
+      skipped.push('A save could not be moved: the two copies are not on the same games partition.')
+      continue
+    }
+    if (!setAsideIds.has(f.setAsideId) || setAsideIds.has(f.keptId)) {
+      skipped.push('A save could not be moved: the kept copy is not staying on the card.')
+      continue
+    }
+    const folder = folderOf(owner.localId)
+    if (folder !== folderOf(keptOwner.localId) || f.saveName.includes('/') || !isSafeRelative(folder === '' ? f.saveName : `${folder}/${f.saveName}`)) {
+      skipped.push('A save could not be moved: the two copies are in different folders.')
+      continue
+    }
+    const setAsideFile = baseName(owner.localId)
+    const keptFile = baseName(keptOwner.localId)
+    const from = folder === '' ? f.saveName : `${folder}/${f.saveName}`
+    const root = owner.partition.mountPath
+    const dirParts = folder === '' ? [] : folder.split('/')
+    let fromInfo: Stats
+    try {
+      fromInfo = await lstat(join(root, ...from.split('/')))
+    } catch {
+      skipped.push(`${f.saveName} is no longer on the card.`)
+      continue
+    }
+    if (!fromInfo.isFile() || fromInfo.isSymbolicLink()) {
+      skipped.push(`${f.saveName} stays where it is.`)
+      continue
+    }
+    const check = saveFollowFor(owner.localId.split('/')[0]!, f.saveName, fromInfo.size, setAsideFile, keptFile)
+    if (!check.ok) {
+      skipped.push(`${f.saveName} stays where it is: ${check.reason.charAt(0).toLowerCase()}${check.reason.slice(1)}`)
+      continue
+    }
+    const toName = folder === '' ? check.newName : `${folder}/${check.newName}`
+    const siblings = await readdir(join(root, ...dirParts)).catch(() => null)
+    if (siblings === null) {
+      skipped.push(`${f.saveName} stays where it is: the folder couldn't be read.`)
+      continue
+    }
+    // Both copies keep a save: nothing is chosen. The kept copy's own file is not a save.
+    const keptStem = keptFile.replace(/\.[^.]+$/, '').toLowerCase()
+    const keptHasSave = siblings.some((n) => n !== keptFile && (n.toLowerCase().startsWith(keptStem + '.') || n.toLowerCase().startsWith(keptStem + '_')))
+    if (keptHasSave) {
+      skipped.push(`${f.saveName} stays where it is: the kept copy already has a save.`)
+      continue
+    }
+    if (siblings.some((n) => n.toLowerCase() === check.newName.toLowerCase()) || used.has(from.toLowerCase()) || used.has(toName.toLowerCase())) {
+      skipped.push(`${f.saveName} stays where it is: ${check.newName} is already there.`)
+      continue
+    }
+    if (steps.length + 1 > MAX_STEPS) {
+      skipped.push(`${f.saveName} stays where it is: this change would hold too many files.`)
+      continue
+    }
+    used.add(from.toLowerCase())
+    used.add(toName.toLowerCase())
+    label ??= owner.partition.label
+    steps.push({ from, to: toName, bytes: fromInfo.size, modifiedMs: fromInfo.mtimeMs })
+  }
+  const allSkipped = [...setAside.skipped, ...skipped]
+  if (steps.length === 0) return { setAside, saves: null, skipped: allSkipped }
+  const id = newChangeId()
+  remember(id, label, 'save-move')
+  const saves: ChangePlan = {
+    id,
+    title: `Move ${steps.length} ${steps.length === 1 ? 'save' : 'saves'} next to the kept copy`,
+    steps,
+    bytes: steps.reduce((sum, s) => sum + s.bytes, 0),
+    skipped: []
+  }
+  return { setAside, saves, skipped: allSkipped }
 }
 
 /** Carries out a plan exactly as previewed, or not at all. Never overwrites or deletes. */
@@ -1059,6 +1169,11 @@ function parseData(data: unknown, expectedId: string): StoredRecord | null {
     if (steps === null) return null
     return { id: expectedId, title, created, state, steps, kind: 'move' }
   }
+  if (data.kind === 'save-move') {
+    const steps = validateSaveMoveSteps(data.steps)
+    if (steps === null) return null
+    return { id: expectedId, title, created, state, steps, kind: 'save-move' }
+  }
   if (data.kind !== undefined) return null
   const steps = validateSteps(expectedId, data.steps)
   if (steps === null) return null
@@ -1438,7 +1553,7 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress, 
     created: createdAt,
     state,
     steps: recorded(),
-    ...(kind === 'move' ? { kind: 'move' as const } : {}),
+    ...(kind === 'move' || kind === 'save-move' ? { kind } : {}),
     ...(kind === 'files-guarded' ? { guard: 'occupied' as const } : {}),
     ...(group ? { group } : {})
   })
@@ -1529,7 +1644,7 @@ function validatePlan(plan: unknown, kind: PlanKind): { id: string; title: strin
   const { id, title } = plan
   if (typeof id !== 'string' || !CHANGE_ID.test(id)) return null
   if (typeof title !== 'string' || title.length > 300) return null
-  const steps = kind === 'move' ? validateMoveSteps(plan.steps) : validateSteps(id, plan.steps)
+  const steps = kind === 'move' ? validateMoveSteps(plan.steps) : kind === 'save-move' ? validateSaveMoveSteps(plan.steps) : validateSteps(id, plan.steps)
   if (steps === null) return null
   if ((kind === 'files' || kind === 'files-guarded') && steps.some((s) => fileRefusal(s.from) !== null)) return null
   return { id, title, steps }
@@ -1555,6 +1670,35 @@ function validateMoveSteps(raw: unknown): MoveStep[] | null {
     const toKey = to.toLowerCase()
     if (froms.has(fromKey) || tos.has(toKey)) return null
     froms.add(fromKey)
+    tos.add(toKey)
+    out.push({ from, to, bytes, modifiedMs })
+  }
+  return out
+}
+
+/**
+ * Steps of a save move: a battery save (.sav or .srm) renamed inside its own folder, to the name the kept copy
+ * takes. Nothing else is a save move. Names must not clash, case-insensitively, as exFAT does.
+ */
+function validateSaveMoveSteps(raw: unknown): MoveStep[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_STEPS) return null
+  const tos = new Set<string>()
+  const out: MoveStep[] = []
+  for (const item of raw) {
+    if (!isObject(item)) return null
+    const { from, to, bytes, modifiedMs } = item
+    if (!isSafeRelative(from) || !isSafeRelative(to) || from === to || isStudioPath(from) || isStudioPath(to)) return null
+    const folderOf = (rel: string) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '')
+    if (folderOf(from) !== folderOf(to)) return null
+    const fromName = baseName(from)
+    const toName = baseName(to)
+    const ext = fromName.slice(fromName.lastIndexOf('.')).toLowerCase()
+    if (!SAVE_MOVE_EXTENSIONS.has(ext) || toName.slice(toName.lastIndexOf('.')).toLowerCase() !== ext) return null
+    if (isSaveFileName(fromName) !== true) return null
+    if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
+    if (typeof modifiedMs !== 'number' || !Number.isFinite(modifiedMs)) return null
+    const toKey = to.toLowerCase()
+    if (tos.has(toKey)) return null
     tos.add(toKey)
     out.push({ from, to, bytes, modifiedMs })
   }
@@ -2708,7 +2852,8 @@ async function checkUndoable(root: string, record: StoredRecord): Promise<string
     }
     return null
   }
-  if (record.kind === undefined) {
+  // A set-aside, or a save moved next to its kept copy: each step must still be where it was put.
+  if (record.kind === undefined || record.kind === 'save-move') {
     for (const step of record.steps) {
       const from = await entryAt(root, step.from)
       const to = await entryAt(root, step.to)

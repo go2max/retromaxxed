@@ -23,8 +23,9 @@ function groupsOf(games: Game[], preferredRegion?: string): string[][] {
 
 describe('what makes two copies the same game', () => {
   it('groups copies that differ only by region', () => {
+    // No region is preferred, so the order is the file-name order: the app does not rank regions on its own.
     expect(groupsOf([game('gb', 'Tetra (USA).gb'), game('gb', 'Tetra (Europe).gb')])).toEqual([
-      ['Tetra (USA).gb', 'Tetra (Europe).gb']
+      ['Tetra (Europe).gb', 'Tetra (USA).gb']
     ])
   })
 
@@ -55,7 +56,7 @@ describe('what makes two copies the same game', () => {
 
   it('groups a disc with the same disc from another region', () => {
     const games = [game('psx', 'Quest (Disc 1) (USA).zip'), game('psx', 'Quest (Disc 1) (Europe).zip')]
-    expect(groupsOf(games)).toEqual([['Quest (Disc 1) (USA).zip', 'Quest (Disc 1) (Europe).zip']])
+    expect(groupsOf(games)).toEqual([['Quest (Disc 1) (Europe).zip', 'Quest (Disc 1) (USA).zip']])
   })
 
   it('does not group a hack with the original', () => {
@@ -112,10 +113,11 @@ describe('which copy to keep', () => {
   it('keeps the preferred region when one is given', () => {
     const games = [game('gb', 'Tetra (USA).gb'), game('gb', 'Tetra (Japan).gb')]
     expect(findDuplicates(games, 'Japan')[0]!.copies[0]!.game.fileName).toBe('Tetra (Japan).gb')
-    expect(findDuplicates(games)[0]!.copies[0]!.game.fileName).toBe('Tetra (USA).gb')
+    // With no region given, USA and Japan are a tie: nothing is suggested.
+    expect(findDuplicates(games)[0]!.copies.some((c) => c.suggestedKeep)).toBe(false)
   })
 
-  it('uses the default region order, with unknown regions last', () => {
+  it('does not rank regions by a built-in order, so a tie is asked', () => {
     const games = [
       game('gb', 'Tetra (Japan).gb'),
       game('gb', 'Tetra (Sweden).gb'),
@@ -123,13 +125,11 @@ describe('which copy to keep', () => {
       game('gb', 'Tetra.gb')
     ]
     const group = findDuplicates(games)[0]!
-    expect(group.copies.map((c) => c.game.fileName)).toEqual([
-      'Tetra (Europe).gb',
-      'Tetra (Japan).gb',
-      'Tetra (Sweden).gb',
-      'Tetra.gb'
-    ])
+    expect(group.copies.some((c) => c.suggestedKeep)).toBe(false)
+    expect(group.keepReason).toMatch(/Couldn.t tell which copy to keep/)
     expect(group.copies.map((c) => c.region)).toEqual(['Europe', 'Japan', 'Sweden', null])
+    // With a region chosen, that copy is suggested and says why.
+    expect(findDuplicates(games, 'Sweden')[0]!.copies[0]!.game.fileName).toBe('Tetra (Sweden).gb')
   })
 
   it('prefers the higher revision of the same region', () => {
@@ -152,7 +152,7 @@ describe('which copy to keep', () => {
 
   it('marks exactly one copy to keep in each group, and lists it first', () => {
     const games = [game('gb', 'Tetra (Europe).gb'), game('gb', 'Tetra (USA).gb'), game('gb', 'Tetra (Japan).gb')]
-    const copies = findDuplicates(games)[0]!.copies
+    const copies = findDuplicates(games, 'USA')[0]!.copies
     expect(copies.filter((c) => c.suggestedKeep)).toHaveLength(1)
     expect(copies[0]!.suggestedKeep).toBe(true)
     expect(copies.slice(1).map((c) => c.game.fileName)).toEqual(['Tetra (Europe).gb', 'Tetra (Japan).gb'])
@@ -167,7 +167,8 @@ describe('region names', () => {
 
   it('reads the first region tag as the readable name', () => {
     const copies = findDuplicates([game('gb', 'Tetra (E).gb'), game('gb', 'Tetra (USA, Europe).gb')])[0]!.copies
-    expect(copies.map((c) => c.region)).toEqual(['USA', 'Europe'])
+    // Tied on every rule, so the order is the file-name order: "(E)" sorts before "(USA, Europe)".
+    expect(copies.map((c) => c.region)).toEqual(['Europe', 'USA'])
   })
 })
 

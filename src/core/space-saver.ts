@@ -127,7 +127,8 @@ function line(input: SourceInput, status: LineStatus, bytes: number, files: numb
  * Asks each existing check for its files. Looking changes nothing. A refused or unreadable card makes every line
  * "could not be read", never "nothing found".
  */
-export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal): Promise<SourceInput[]> {
+/** `region` is the region the person chose, or this computer's settings gave; '' or missing asks instead of guessing. */
+export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal, region?: string): Promise<SourceInput[]> {
   const safety = checkDrive(drive)
   if (!safety.ok) return allUnreadable(safety.reason)
 
@@ -136,7 +137,7 @@ export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal): Prom
   // Duplicates: the copies that would be set aside. The kept copy and copies with a save are never listed.
   try {
     const library = await readLibrary(drive)
-    const groups = findDuplicates(library.games)
+    const groups = findDuplicates(library.games, region)
     const files: SpaceFile[] = []
     for (const group of groups) {
       for (const copy of extrasOf(group)) files.push({ path: copy.game.id, bytes: copy.game.bytes })

@@ -13,7 +13,7 @@ import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-m
 import { readConsoleCores, saveConsoleCores, type ConsoleCoresRead } from '../core/console-cores-card'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readHandheldReport, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
-import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
+import { lastPlayedByGame, playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
 import { nextQuestion, playedGames, readQuestions, recordAnswer, withCard, withSwitch, writeQuestions, type QuestionChoice } from '../core/play-questions'
 import { readLibrary } from '../core/library'
 import { stripExtension } from '../core/listing'
@@ -654,6 +654,12 @@ export function registerHandheld(deps: HandheldDeps): void {
   ipcMain.handle('plays:read', async (_event, id: unknown) => {
     const drive = await deps.findDrive(id)
     return drive ? playReport(drive) : null
+  })
+
+  // Last played per game, for the Games list. Read only; no busy flag.
+  ipcMain.handle('plays:lastPlayed', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    return drive ? lastPlayedByGame(drive) : null
   })
 
   // The "did you like it?" question for new games. Answers live in the app's data folder, never on the card.

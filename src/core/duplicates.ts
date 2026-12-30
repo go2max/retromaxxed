@@ -118,18 +118,18 @@ function traits(tags: Tag[]): { region: string | null; revision: number; verifie
 export function describeName(
   fileName: string,
   consoleFolder: string
-): { title: string; titleKey: string; region: string | null; differences: string[] } {
+): { title: string; titleKey: string; region: string | null; revision: number; differences: string[] } {
   const parsed = parse(consoleFolder, fileName)
   const found = traits(parsed.tags)
   const differences = parsed.tags.flatMap((t) => (t.kind === 'key' ? [t.text] : [])).sort()
-  return { title: parsed.title, titleKey: parsed.titleKey, region: found.region, differences }
+  return { title: parsed.title, titleKey: parsed.titleKey, region: found.region, revision: found.revision, differences }
 }
 
 /**
  * Finds likely copies by name, within each console. Consoles marked arcade and "ports" are skipped.
  * Used by the window, so no Node features here.
  */
-export function findDuplicates(games: Game[], preferredRegion?: string): DuplicateGroup[] {
+export function findDuplicates(games: Game[], preferredRegion?: string, listMatches?: ReadonlySet<string>): DuplicateGroup[] {
   const preferred = preferredRegion?.trim().toLowerCase() || null
   const buckets = new Map<string, { game: Game; title: string; region: string | null; revision: number; verified: boolean }[]>()
 
@@ -157,15 +157,17 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
     const scored = bucket.map((c) => ({
       ...c,
       preferred: preferred !== null && c.region !== null && c.region.toLowerCase() === preferred,
-      regionRank: c.region === null ? Infinity : orderOf(c.region),
+      onList: listMatches?.has(c.game.id) === true,
       whole: c.game.bytes > 0
     }))
     // Each rule is a step in the order. The first step that tells two copies apart decides, and the reason says which.
+    // Only facts decide: a save, a whole file, a checksum list the person gave, the region the person chose, a revision
+    // written in the name. The app's own region order is not used: that would be a guess about the person's region.
     const steps: { key: string; better: (a: (typeof scored)[number], b: (typeof scored)[number]) => number; why: (winner: (typeof scored)[number], other: (typeof scored)[number]) => string }[] = [
       { key: 'save', better: (a, b) => Number(b.game.hasSave) - Number(a.game.hasSave), why: () => 'It has your save, so it stays.' },
       { key: 'whole', better: (a, b) => Number(b.whole) - Number(a.whole), why: () => 'It is the only whole copy here. The others are empty files.' },
+      { key: 'list', better: (a, b) => Number(b.onList) - Number(a.onList), why: () => 'It matches an entry in the checksum list you gave.' },
       { key: 'preferred', better: (a, b) => Number(b.preferred) - Number(a.preferred), why: (w) => `It is from ${w.region}, the region you prefer.` },
-      { key: 'region', better: (a, b) => rankOf(a.regionRank) - rankOf(b.regionRank), why: (w) => `It is from ${w.region}, the first region in the order.` },
       { key: 'revision', better: (a, b) => b.revision - a.revision, why: () => 'It is a newer revision of the game.' },
       { key: 'verified', better: (a, b) => Number(b.verified) - Number(a.verified), why: () => 'It is marked as a verified good dump.' }
     ]
@@ -174,7 +176,9 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
     const next = ranked[1]
     // A tie is asked, not guessed: when nothing tells the top two apart, no copy is suggested.
     const decided = next ? steps.find((step) => step.better(top, next) !== 0) : undefined
-    const keep = decided ? top : null
+    // Two copies with a save: the app won't choose between them, so the person does.
+    const bothSaved = scored.filter((c) => c.game.hasSave).length > 1
+    const keep = decided && !bothSaved ? top : null
     const keepReason = keep && decided && next ? decided.why(top, next) : ''
     const others = scored.filter((c) => c !== keep).sort((a, b) => compareNatural(a.game.fileName, b.game.fileName))
     const ordered = keep ? [keep, ...others] : [...scored].sort((a, b) => compareNatural(a.game.fileName, b.game.fileName))
@@ -182,7 +186,11 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
       consoleFolder: top.game.consoleFolder,
       consoleName: top.game.consoleName,
       title: top.title,
-      keepReason: keep ? keepReason : 'Couldn\u2019t tell which copy to keep: the app finds no difference between these. Pick one to keep.',
+      keepReason: keep
+        ? keepReason
+        : bothSaved
+          ? 'Both copies have a save, so the app won\u2019t choose. Pick the one to keep.'
+          : 'Couldn\u2019t tell which copy to keep: the app finds no difference between these. Pick one to keep.',
       copies: ordered.map((c) => ({ game: c.game, region: c.region, suggestedKeep: c === keep }))
     })
   }
@@ -196,18 +204,21 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
  * The copies that may be suggested for putting away: every copy except the suggested one and any copy with a save.
  * A group with no suggested copy (a tie) gives none: the app doesn't guess which copies to set aside.
  */
-export function extrasOf(group: DuplicateGroup): DuplicateGroup['copies'] {
-  if (!group.copies.some((c) => c.suggestedKeep)) return []
-  return group.copies.filter((c) => !c.suggestedKeep && !c.game.hasSave)
+export function extrasOf(group: DuplicateGroup, keptId?: string | null): DuplicateGroup['copies'] {
+  const kept = keptId === undefined ? group.copies.find((c) => c.suggestedKeep)?.game.id ?? null : keptId
+  if (kept === null || !group.copies.some((c) => c.game.id === kept)) return []
+  return group.copies.filter((c) => c.game.id !== kept && !c.game.hasSave)
 }
 
-/** Position in the default region order. Unknown regions come last. */
-function orderOf(region: string): number {
-  const at = rules.regionOrder.indexOf(region)
-  return at < 0 ? Infinity : at
-}
-
-/** Infinity sorts last, and Infinity - Infinity is NaN, so compare explicitly. */
-function rankOf(value: number): number {
-  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
+/**
+ * The copies to set aside, as the person ticked them, checked against the group. Never the kept copy, never a copy
+ * from another group, never the same copy twice, and never nothing. Returns the copies in the group's order, or null.
+ */
+export function ticksFor(group: DuplicateGroup, keptId: string, ticked: readonly string[]): string[] | null {
+  const ids = group.copies.map((c) => c.game.id)
+  if (!ids.includes(keptId) || ticked.length === 0) return null
+  const chosen = new Set(ticked)
+  if (chosen.size !== ticked.length || chosen.has(keptId)) return null
+  if (!ticked.every((id) => ids.includes(id))) return null
+  return ids.filter((id) => chosen.has(id))
 }
