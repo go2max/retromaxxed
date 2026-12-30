@@ -69,7 +69,7 @@ has_console_folder() {
 # mountpoint can tell (not in a test root), and holding a console. An empty mount folder, with the card out, is "no card":
 # nothing is read from it or written into it.
 # Whether a folder is a mount point. Checked with mountpoint where it is there; a test root can name a stand-in with
-# RK3326_STUDIO_TEST_MOUNTPOINT, honoured only when FS is set. No answer within 2 seconds means not mounted.
+# RK3326_STUDIO_TEST_MOUNTPOINT, honoured only when FS is set. No answer within 1 second means not mounted.
 mount_check() { # folder
   local p="$1" cmd="mountpoint"
   if [ -n "$FS" ]; then
@@ -77,7 +77,7 @@ mount_check() { # folder
     [ -n "$cmd" ] || return 0
   fi
   command -v "$cmd" >/dev/null 2>&1 || return 0
-  if command -v timeout >/dev/null 2>&1; then timeout 2 "$cmd" -q "$p"; else "$cmd" -q "$p"; fi
+  if command -v timeout >/dev/null 2>&1; then timeout 1 "$cmd" -q "$p"; else "$cmd" -q "$p"; fi
 }
 
 games_card_ok() {
@@ -2799,6 +2799,8 @@ fstab_names() { # folder name
   awk -v M="/$1" '$1 !~ /^#/ && $2 == M { found = 1 } END { exit !found }' "$FS/etc/fstab"
 }
 
+# How long the start waits for a games card that is listed in fstab but not in yet (seconds).
+CARD_WAIT_SECONDS=5
 wait_for_games_card() {
   local name="" i
   for i in roms roms2; do
@@ -2806,7 +2808,10 @@ wait_for_games_card() {
     fstab_names "$i" && name=$i
   done
   [ -n "$name" ] || return 0
-  for (( i = 0; i < 16; i++ )); do
+  # A time budget, not a count: each look can take a mount check (1 s at most), so the wait ends within CARD_WAIT_SECONDS
+  # plus about 1.5 s. The before unit's limit is added up from this (see handheld-unit-budget.test.ts).
+  local start=$SECONDS
+  while [ $((SECONDS - start)) -lt "$CARD_WAIT_SECONDS" ]; do
     other_games_root >/dev/null && return 0
     sleep 0.5
   done
@@ -3877,20 +3882,32 @@ before_stage() {
   # Put-away requests and the record are read before EmulationStation starts (they are kept until they are done).
   if [ -f "$DUP_REQUEST" ] || [ -f "$DUP_PUT" ]; then dup_pending=1; fi
   load_settings || { [ "$dup_pending" = 1 ] && run_duplicates; [ "$clear_pending" = 1 ] && run_clear; return 0; }
+  stage_stop before:settings
   switch_dark_os_volume
+  stage_stop before:volume
   apply_emulator_settings
+  stage_stop before:emulators
   write_console_report
   apply_console_cores
+  stage_stop before:cores
   apply_ui_mode
+  stage_stop before:ui-mode
   apply_console_menu
+  stage_stop before:console-menu
   apply_core_overrides
+  stage_stop before:overrides
   apply_button_layouts
+  stage_stop before:button-layouts
   apply_borders
+  stage_stop before:borders
   apply_timezone
+  stage_stop before:timezone
   apply_clock
+  stage_stop before:clock
   apply_theme
   local theme="" use_pictures=0
   theme=$(theme_in_use)
+  stage_stop before:theme
 
   if [ -n "$theme" ] && [ "$BACKGROUNDS" != off ] && [ -n "$(pictures | head -n 1)" ] && [ -n "$(places_for "$theme" | head -n 1)" ]; then
     use_pictures=1
@@ -3899,23 +3916,30 @@ before_stage() {
   else
     restore_matching 'theme:*'
   fi
+  stage_stop before:backgrounds
 
   if [ "$SCREENSAVER" = 1 ] && [ "$use_pictures" = 1 ]; then
     apply_screensaver
   else
     restore_matching screensaver
   fi
+  stage_stop before:screensaver
 
   if [ "$RECORD" = 1 ]; then
     apply_record
   else
     restore_matching retroarch
   fi
+  stage_stop before:record
 
   apply_collections
+  stage_stop before:collections
   write_status "$theme"
+  stage_stop before:status
   [ "$dup_pending" = 1 ] && run_duplicates
+  stage_stop before:duplicates
   [ "$clear_pending" = 1 ] && run_clear
+  stage_stop before:clear
   return 0
 }
 
@@ -3928,12 +3952,17 @@ after_stage() {
   if load_settings; then
     if [ -n "$BRIGHT" ]; then set_brightness "$BRIGHT"; else brightness_back; fi
   fi
+  stage_stop after:volume
   # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
   probe_wifi
+  stage_stop after:wifi
   apply_ssh
+  stage_stop after:ssh
   retro_stage
+  stage_stop after:retroachievements
   # Last, so a slow copy can never hold up the volume, the Wi-Fi check or SSH. It runs this script again, time-limited.
   timeout "$SAVE_TIME_LIMIT" "$0" copy-saves short >/dev/null 2>&1 || true
+  stage_stop after:save-copies
   return 0
 }
 
@@ -4088,7 +4117,11 @@ DUP_BACKUP="$CARD/duplicates-backup"
 DUP_TIME_LIMIT=20
 
 # Test only: RK3326_STUDIO_TEST_STOP=<step> ends the run right after that step, as a power cut would. Honoured only with
-# a test root, so it never does anything on a handheld.
+# a test root, so it never does anything on a handheld. The stage functions (before:..., after:...) name each step too.
+stage_stop() { # step
+  [ -n "${RK3326_STUDIO_TEST_ROOT:-}" ] && [ "${RK3326_STUDIO_TEST_STOP:-}" = "$1" ] && exit 99
+  return 0
+}
 dup_stop_at() { # step
   [ -n "${RK3326_STUDIO_TEST_ROOT:-}" ] && [ "${RK3326_STUDIO_TEST_STOP:-}" = "$1" ] && exit 99
   return 0
