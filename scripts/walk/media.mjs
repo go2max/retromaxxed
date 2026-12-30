@@ -394,8 +394,22 @@ await run('Themes and video previews', async (problems) => {
   if (!same(seeded, snapshot(card))) problems.push('Undo did not give back identical files: ' + describe(seeded, snapshot(card)))
 })
 
-// Not pressed: it fetches from a public picture collection on the internet, which this walk never contacts.
-console.log('Find missing pictures'.padEnd(28), 'NOT PRESSED (needs the internet; the walk never contacts outside services)')
+// Offline: the requests are blocked in the main process, so the look fails. The walk never contacts the internet.
+await run('Find missing pictures', async (problems) => {
+  await app.evaluate(({ net }) => {
+    globalThis.__walkNetFetch = net.fetch
+    net.fetch = async () => { throw new Error('blocked by the walk') }
+  })
+  try {
+    await page.getByRole('button', { name: 'Look for missing pictures', exact: true }).click()
+    await page.waitForTimeout(3000)
+    const t = await screenText()
+    if (!/Couldn't reach Libretro's picture server\. Check the internet connection and try again\./.test(t)) problems.push('no plain sentence for the offline case: ' + t.split('Help with this page')[1]?.slice(0, 200))
+    if (!(await page.getByRole('button', { name: 'Try again', exact: true }).count())) problems.push('no "Try again" button after the offline look')
+  } finally {
+    await app.evaluate(({ net }) => { net.fetch = globalThis.__walkNetFetch })
+  }
+})
 
 await app.close()
 const failed = faults.length
