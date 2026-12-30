@@ -58,7 +58,7 @@ const ALLOWED: Allowed[] = [
 
 /** Text files only: binary files are skipped by extension. */
 const BINARY = /\.(png|jpe?g|gif|ico|icns|exe|zip|AppImage|bin|woff2?|ttf|gz|tgz|mp3|ogg|wav|mp4|dmg|blockmap|pdf)$/i
-const SKIP_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build', 'coverage', '.vite'])
+const SKIP_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build', 'coverage', '.vite', '_site'])
 
 function textFiles(folder: string, found: string[] = []): string[] {
   for (const name of readdirSync(folder)) {
