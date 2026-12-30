@@ -26,9 +26,27 @@ Existing files are unchanged.
 - Job folders are made by `mkdtemp` (unique), each with its own token; Stop writes the cancel file in its own folder and aborts its own signal. `index.ts` keeps one `running` for the classic flash only; the pair never uses it.
 - Tested in `test/flash-pair-lock.test.ts`: refusals, the permit scope, and two real `runHelperJob` calls overlapping under the pair with a fake runner.
 
+## Wired to the page (steps 1 to 4)
+- IPC in `src/main/new-cards.ts` (`registerPairHandlers`): `newcards:pair-look` (copy ready, two empty, proven different cards, or null), `pair-start` (the two ids; the system card is picked first), `pair-event` (side, and one of type-erase, start, stop; each start passes `writeBlocked`), `pair-view`. When both sides have ended, the result is saved as the single flow's state and the single flow is read again.
+- Preload functions in `src/preload/index.ts`; page in `src/renderer/src/new-cards/PairPage.tsx`, offered on the system-card step only, via a quiet "Write both cards now" link.
+- A chosen pair that no side has started is replaced by a new choice. A started one is not.
+- Shared words: `src/renderer/src/new-cards/stage-words.ts`.
+- Tests: `test/new-cards-pair-ipc.test.ts` (11, with fake cards), `test/pair-page.test.ts` (source checks). Pictures: `work/370-set-up-two/pair-blocks-light-1080.png` and `pair-blocks-dark-640.png`, made with a test-only harness that fakes the preload functions (not shipped).
+- Guide: two sentences in `docs/guide/set-up-new-cards.md`. Help: one paragraph in `data/help/new-cards.json`.
+
+## Decisions
+- `pair-start` checks each side's card at once (the choice is the check); the ERASE and the start are then sent per side.
+- The "reader" on the offer is the drive's bus ("usb"), not the computer's device path, so no path reaches the window.
+- "Empty" means the app's own quick scan says empty (`layoutOf`), the same as the single flow.
+
 ## Not done
-- Not wired to the guided set-up page yet (step 2). "Guided set-up prepares both cards at once with two readers": not met.
-- Not tried on a real handheld or a real card reader.
+- Not tried on a real handheld or with two real card readers: the page says so.
+- Pictures show the fake preload, not real cards.
+- Not tested: a card pulled during a pair write on a real reader.
+
+## Tested
+- new-cards (all), two-cards, whole-chain, flash, card-writers, house tests listed in the brief (filling-in row added), `tsc --noEmit`, `npm run build`, `scripts/check-start.mjs` under xvfb.
+- Failing before this branch, not touched here: `test/guide-links.test.ts` (compare-saves-wifi.md, and the page count).
 
 ## Tested
 - `test/new-cards-pair.test.ts`: refusals (same size, same id, not in one list, old card); both finish and overlap in time; one ERASE per card; app busy flag taken once and released once; refused busy flag refuses both; swapped cards written neither; same-size card swapped under an id is gone; a card pulled; a failed write; Stop on one card.
@@ -39,6 +57,7 @@ What: a pair module for two card controllers, not yet on the page.
 Done when: "two fills, and a fill beside a system write, run at the same time in a test": met with fakes only. "Guided set-up prepares both cards at once with two readers": not met (no page, real writes blocked by the flash lock).
 
 ## If this breaks, look at
+- `registerPairHandlers` and `livePair` in `src/main/new-cards.ts`: the start, the ended check, and the result write.
 - `createPair` and `sideHost` in `src/main/new-cards-pair.ts`: the mark check in `findCard`, and `written` for the mark update after a write.
 - `carryFor`: which step the single flow goes back to.
 - The flash lock in `src/core/flash/lock.ts`, if two real writes report "busy": check the permit scope in `runAsPair`.
