@@ -130,11 +130,14 @@ export interface PlayedGame {
 }
 
 /**
- * Games to suggest for resting. Only when the play dates can be trusted: enough games have a date, every date is
- * a real date, after the app's earliest trusted date, and not after `now`. Otherwise nothing is suggested and the
+ * Games to suggest for resting. Only when the play dates can be trusted: the handheld's clock agrees with this
+ * computer (the Play tab's check), enough games have a date, every date is a real date, after the app's earliest
+ * trusted date, and not after `now`. Otherwise nothing is suggested and the
  * reason says why. A suggestion is never a choice: the person still ticks each game.
  */
-export function suggestRest(games: PlayedGame[], now: number): { names: string[]; why: string } {
+export function suggestRest(games: PlayedGame[], now: number, clockAgrees: boolean): { names: string[]; why: string } {
+  // The same clock check the Play tab uses (handheldClockAgrees in play.ts). When it does not agree, no dates are trusted.
+  if (!clockAgrees) return { names: [], why: "The handheld's clock does not agree with this computer, so nothing is suggested." }
   const dated: { name: string; ms: number }[] = []
   for (const g of games) {
     if (g.lastPlayed === null || g.lastPlayed.trim() === '') continue

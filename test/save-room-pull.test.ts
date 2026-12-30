@@ -98,6 +98,45 @@ afterEach(async () => {
   await rm(work, { recursive: true, force: true })
 })
 
+describe('leftover temporary copies', () => {
+  it('a pull that leaves a temporary copy is cleared by the next try, and the copy is never listed as a game', async () => {
+    let leftovers = 0
+    for (let after = 0; after < 40; after++) {
+      await rm(join(card, 'gba'), { recursive: true, force: true })
+      await mkdir(join(card, 'gba'), { recursive: true })
+      const chosen = await act('choose')
+      const planned = await act('plan', { planId: chosen.planId, choices: {}, zipFolders: ['gba'] })
+      if (planned.status !== 'ok') continue
+      harness.root = card
+      harness.calls = 0
+      harness.after = after
+      await act('copy', { planId: chosen.planId, choices: {}, zipFolders: ['gba'] }).catch(() => undefined)
+      harness.after = Infinity
+      harness.root = ''
+      const tmp = (await readdir(join(card, 'gba'))).filter((n) => /\.tmp$/.test(n))
+      if (tmp.length === 0) continue
+      leftovers++
+      // The card is back: the next try writes the same name, and clears the copy left by the pull first.
+      const again = await act('choose')
+      const replanned = await act('plan', { planId: again.planId, choices: {}, zipFolders: ['gba'] })
+      expect(replanned.status).toBe('ok')
+      const copied = await act('copy', { planId: again.planId, choices: {}, zipFolders: ['gba'] })
+      expect(copied.status, `after=${after}`).toBe('done')
+      const names = await readdir(join(card, 'gba'))
+      expect(names.filter((n) => /\.tmp$/.test(n)), `after=${after}`).toEqual([])
+      expect(names, `after=${after}`).toEqual(['Mario.zip'])
+      // Never listed as a game: the card's list of games skips names that start with a dot.
+      const { readLibrary } = await import('../src/core/library')
+      const library = await readLibrary(drive).catch(() => null)
+      const listed = JSON.stringify(library ?? {})
+      expect(listed.includes('.tmp'), `after=${after}`).toBe(false)
+      await rm(join(card, 'gba'), { recursive: true, force: true })
+      await mkdir(join(card, 'gba'), { recursive: true })
+    }
+    expect(leftovers).toBeGreaterThan(0)
+  }, 180_000)
+})
+
 describe('Save room: cancel and a pulled card', () => {
   it('a cancel while zipping leaves the card as it was and copies nothing', async () => {
     const chosen = await act('choose')

@@ -2175,6 +2175,8 @@ async function runStreamedFiles(
       const dirs = await missingFolders(root, f.path)
       await ensureDirs(root, f.path.split('/').slice(0, -1), created)
       const source = await f.open()
+      // A pull or a kill during an earlier try can leave its temporary copy beside this name. It is ours and is cleared first.
+      await removeStaleTemps(root, f.path)
       const sha = await writeStreamedAtomic(root, f.path, source, f, signal, (n) => onProgress({ done: done + n, total: totalBytes }))
       added.push({ path: f.path, newSha: sha, newBytes: f.bytes, dirs })
       done += f.bytes

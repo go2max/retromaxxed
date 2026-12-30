@@ -235,6 +235,61 @@ describe('let games rest: the rest step', () => {
   })
 })
 
+describe('let games rest: bring back with the card pulled, and stopped between the two changes', () => {
+  it('after a pull at any step, the card never has an entry without its file, the computer copy is complete, and the next try or Undo gives the old state', async () => {
+    const scanned = await act('scan')
+    const id = scanned.games.find((g: { name: string }) => g.name === 'Mario.gba').id
+    await act('rest', { planId: scanned.planId, ids: [id] })
+    const restedList = await readFile(join(card, 'gba', 'gamelist.xml'), 'utf8')
+    const recordName = (await readdir(join(computer, 'records')))[0]!
+    const record = readRecord(await readFile(join(computer, 'records', recordName), 'utf8'))
+    expect(record.ok).toBe(true)
+    if (!record.ok) return
+    const restedCard = await snapshot(card)
+    const game = Buffer.alloc(3000, 7)
+    for (let after = 0; after < 60; after++) {
+      // Back to the rested state: no game file on the card, the list as it was rested.
+      await rm(join(card, 'gba', 'Mario.gba'), { force: true })
+      await writeFile(join(card, 'gba', 'gamelist.xml'), restedList)
+      const look = await act('resting')
+      harness.root = card
+      harness.calls = 0
+      harness.after = after
+      const out = await act('back', { planId: look.planId, ids: [0] }).catch(() => ({ status: 'failed' }))
+      harness.after = Infinity
+      harness.root = ''
+      const listNow = await readFile(join(card, 'gba', 'gamelist.xml'), 'utf8')
+      const fileNow = await readFile(join(card, 'gba', 'Mario.gba'))
+        .then((b) => b)
+        .catch(() => null)
+      // The card never has a list entry without its file.
+      if (listNow.includes('<path>./Mario.gba</path>')) expect(fileNow?.equals(game), `after=${after} ${out.status}`).toBe(true)
+      // The computer copy is still complete.
+      expect((await readFile(join(computer, 'gba', 'Mario.gba'))).equals(game), `after=${after}`).toBe(true)
+      if (out.status !== 'done') {
+        // The next try finishes (or says it is already back).
+        const again = await act('resting')
+        const retry = await act('back', { planId: again.planId, ids: [0] })
+        expect(['done', 'refused'], `after=${after}`).toContain(retry.status)
+      }
+      expect(await readFile(join(card, 'gba', 'Mario.gba')).then((b) => b.equals(game)), `after=${after} final`).toBe(true)
+      expect(await readFile(join(card, 'gba', 'gamelist.xml'), 'utf8'), `after=${after} final`).toContain('<path>./Mario.gba</path>')
+      // Undo of every bring-back change gives the rested state, byte for byte.
+      const brought = (await changes.listChanges(drive)).filter((c) => c.title.startsWith('Brought back') && c.state !== 'undone')
+      for (const c of brought) {
+        if (c.group) await changes.undoGroup(drive, c.group.id)
+        else await changes.undoChange(drive, c.id)
+      }
+      // Any group whose parts were both done is undone once; undo the rest one at a time.
+      for (const c of (await changes.listChanges(drive)).filter((c) => c.title.startsWith('Brought back') && c.state !== 'undone')) {
+        await changes.undoChange(drive, c.id)
+      }
+      expect((await snapshot(card)).map((x) => x.split(":")[0]), `after=${after} undo`).toEqual(restedCard.map((x) => x.split(":")[0]))
+      expect(await snapshot(card), `after=${after} undo`).toEqual(restedCard)
+    }
+  }, 180_000)
+})
+
 describe('let games rest: the one new place a rename may write to', () => {
   it('a rename moves a file into the set-aside place only, never into any other studio folder', async () => {
     const st = await lstat(join(card, 'gba', 'Zelda.gba'))
@@ -374,10 +429,12 @@ describe('let games rest: the rule for suggestions', () => {
     const { suggestRest } = await import('../src/core/resting')
     const now = Date.UTC(2026, 11, 29)
     const dated = (n: number, when: string) => Array.from({ length: n }, (_, i) => ({ name: `g${i}`, lastPlayed: when }))
-    expect(suggestRest(dated(2, '20250301T100000'), now).names).toEqual([])
-    expect(suggestRest([...dated(5, '20150301T100000')], now).why).toContain('not believable')
-    expect(suggestRest([...dated(5, '20250301T100000'), { name: 'x', lastPlayed: 'garbage' }], now).names).toEqual([])
-    const ok = suggestRest([...dated(5, '20250301T100000'), ...dated(2, '20261201T100000').map((g) => ({ ...g, name: 'new' }))], now)
+    expect(suggestRest(dated(2, '20250301T100000'), now, true).names).toEqual([])
+    expect(suggestRest([...dated(5, '20150301T100000')], now, true).why).toContain('not believable')
+    expect(suggestRest([...dated(5, '20250301T100000'), { name: 'x', lastPlayed: 'garbage' }], now, true).names).toEqual([])
+    const ok = suggestRest([...dated(5, '20250301T100000'), ...dated(2, '20261201T100000').map((g) => ({ ...g, name: 'new' }))], now, true)
+    expect(suggestRest([...dated(5, '20250301T100000')], now, false).names).toEqual([])
+    expect(suggestRest([...dated(5, '20250301T100000')], now, false).why).toContain('does not agree')
     expect(ok.names.length).toBe(5)
   })
 })

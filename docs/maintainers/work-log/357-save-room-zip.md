@@ -28,7 +28,7 @@ The screen shows the measured saving per console, not a promise.
 - Not run in the real app: the add-games file picker is a native dialog that the screenshot script cannot drive.
   The screen block has not been looked at.
 - Not tested on a handheld: whether each emulator starts a zipped game and finds its saves. Issue #305 covers that.
-- Card-side pulled-card and cancel cases are covered by the existing copy engine, not by new tests here.
+- Pulled card and cancel: tested in `test/save-room-pull.test.ts`. A temporary copy a pull leaves is cleared by the next streamed write of the same name (`removeStaleTemps` in `changes.ts`), tested there too.
 
 ## If this breaks, look at
 `makeCheckedZip` and `checkZipAgainst` in `game-save-zip.ts` (a zip that is accepted must unpack to the same bytes),

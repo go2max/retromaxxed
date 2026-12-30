@@ -15,6 +15,8 @@ import { pipeline } from 'node:stream/promises'
 import { applyEdits, applyRename, applyStreamedFiles, newChangeGroup, undoChange, type RenameMoveIn, type RenameTextIn } from '../../core/changes'
 import { freeBytesOf } from '../../core/archives'
 import { consoleInfo } from '../../core/consoles'
+import { readHandheldReport } from '../../core/handheld'
+import { handheldClockAgrees } from '../../core/play'
 import { fileCrcAndSize } from '../../core/game-save-zip'
 import { scanGameList, type GameListEntry } from '../../core/gamelist-edit'
 import { gamesPartitions } from '../../core/scan'
@@ -173,9 +175,12 @@ const scan: ToolAction = async (context) => {
   const planId = randomBytes(8).toString('hex')
   const prev = sessions.get(context.drive.id)
   sessions.set(context.drive.id, { planId, partition: part, games, restFolder: prev?.restFolder ?? null, resting: [] })
+  const report = await readHandheldReport(context.drive).catch(() => null)
+  const clockAgrees = handheldClockAgrees(report, Date.now())
   const suggestion = suggestRest(
     games.map((g) => ({ name: String(g.id), lastPlayed: g.lastPlayed })),
-    Date.now()
+    Date.now(),
+    clockAgrees
   )
   return {
     status: 'ok',
@@ -404,6 +409,7 @@ const back: ToolAction = async (context, args) => {
   if (freeNow === null || freeNow < total + KEPT_FREE) return { status: 'refused', reason: `The card needs ${mb(total + KEPT_FREE)} free to bring these back. Nothing was changed.` }
 
   const copies: { path: string; bytes: number; crc32: number; open: () => Promise<AsyncIterable<Uint8Array>> }[] = []
+  const resumed: string[] = []
   const inserts: { listRel: string; block: string; path: string }[] = []
   for (const r of chosen) {
     const { record } = r
@@ -414,9 +420,18 @@ const back: ToolAction = async (context, args) => {
     if (sha === null || sha !== record.sha256) return { status: 'refused', reason: `${record.name} on this computer does not match its checksum. Nothing was brought back.` }
     const target = `${root}/${record.console}/${record.name}`
     if (!(await cardHas(`${root}/${record.console}`))) return { status: 'refused', reason: `${record.console} is not a folder on the card. Nothing was brought back.` }
-    if (await cardHas(target)) return { status: 'refused', reason: `${record.name} is already on the card. Nothing was brought back.` }
-    const crc = await fileCrcAndSize(computer)
     const rel = `${record.console}/${record.name}`
+    inserts.push({ listRel: record.list, block: record.block, path: record.name })
+    if (await cardHas(target)) {
+      // An earlier try copied the file and stopped before the list. Finish that: only the list entry is still missing.
+      // Anything else on the card under this name is left alone.
+      const cardSha = await sha256File(target, context.signal).catch(() => null)
+      const cardSize = (await lstat(target)).size
+      if (cardSha !== record.sha256 || cardSize !== record.bytes) return { status: 'refused', reason: `${record.name} is already on the card, and it is not the game that was rested. Nothing was brought back.` }
+      resumed.push(record.name)
+      continue
+    }
+    const crc = await fileCrcAndSize(computer)
     copies.push({
       path: rel,
       bytes: record.bytes,
@@ -427,7 +442,6 @@ const back: ToolAction = async (context, args) => {
         return createReadStream(computer, { highWaterMark: 1024 * 1024 })
       }
     })
-    inserts.push({ listRel: record.list, block: record.block, path: record.name })
   }
 
   // The list: one edit per list. A list that already has an entry for the path keeps its newer entry.
@@ -453,9 +467,12 @@ const back: ToolAction = async (context, args) => {
     if (changed) listEdits.push({ path: listRel, next: Buffer.from(text, 'utf8'), expectSha: before })
   }
 
+  if (copies.length === 0 && listEdits.length === 0) return { status: 'refused', reason: 'These games are already back on the card. Nothing was changed.' }
   const title = `Brought back ${chosen.length} ${chosen.length === 1 ? 'game' : 'games'} from this computer`
-  const group = listEdits.length > 0 ? newChangeGroup(title, 2) : null
-  const first = await context.change(() =>
+  const group = copies.length > 0 && listEdits.length > 0 ? newChangeGroup(title, 2) : null
+  // The file goes first, then the list: the card never has a list entry without its file.
+  // If the app stops between the two, the next try sees the file and only adds the entry.
+  const first = copies.length === 0 ? { status: 'done' as const, changeId: '' } : await context.change(() =>
     applyStreamedFiles(
       { ...context.drive, partitions: [part] },
       copies.map((c) => ({ path: c.path, bytes: c.bytes, crc32: c.crc32, open: c.open })),
@@ -474,7 +491,7 @@ const back: ToolAction = async (context, args) => {
     const second = await context.change(() => applyEdits(context.drive, { label: null, title, edits: listEdits, group: group?.tag(1) }))
     if (second.status !== 'done') {
       // Put the copied files back again, so the card is as it was.
-      await context.change(() => undoChange(context.drive, first.changeId))
+      if (first.changeId !== '') await context.change(() => undoChange(context.drive, first.changeId))
       return { status: 'failed', message: 'The game list could not be changed, so the copied files were taken back. Nothing was brought back.' }
     }
   }
