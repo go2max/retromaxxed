@@ -9,6 +9,8 @@ import { buildNotes, checkTitle, classify, parseLog, parseSubject } from '../scr
 const here = dirname(fileURLToPath(import.meta.url))
 const cli = join(here, '..', 'scripts', 'release-notes.mjs')
 const REPO = 'https://github.com/go2max/retromaxxed'
+// GitHub sets this to the repository the test runs in, whatever its name is now. The test has its own.
+process.env.GITHUB_REPOSITORY = REPO.slice('https://github.com/'.length)
 
 function commit(subject: string, files: string[] = [], body = '', parents = ['p1']) {
   return { sha: 'abcdef1234567890abcdef1234567890abcdef12', parents, subject, body, files }

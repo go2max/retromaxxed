@@ -12,6 +12,7 @@ const ALWAYS_ASKED_KINDS = ['erase', 'delete', 'replace', 'add-software', 'send'
 const PAGES: Record<string, string> = {
   'format/FormatCardScreen.tsx': 'erase',
   'new-cards/NewCardsPage.tsx': 'erase',
+  'new-cards/PairPage.tsx': 'erase',
   'safe-files/SafeFilesSettings.tsx': 'password',
   'tools/wifi-file/tool.tsx': 'password',
   'tools/retroachievements/tool.tsx': 'password',
