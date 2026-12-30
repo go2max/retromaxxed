@@ -79,7 +79,8 @@ export function useChecks(driveId: string, onFinished: () => void, kept = false)
       }
       if (!mounted.current) return
       setCurrent(null)
-      if (result?.status === 'stopped') set(name, null)
+      // A kept row shows its own stop line; the Backup page drops a stopped check, as before.
+      if (result?.status === 'stopped' && !kept) set(name, null)
       else set(name, result ? { status: 'done', result } : { status: 'error' })
       if (!kept) {
         const records = await window.studio.lastBackupChecks(driveId).catch(() => null)

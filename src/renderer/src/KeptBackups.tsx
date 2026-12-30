@@ -34,7 +34,6 @@ function KeptCard({ row, onChanged }: { row: KeptRow; onChanged: () => void }) {
         {row.heading}
       </h2>
       {row.kind === 'not-mine' && row.cardName && <p className="muted">Name on the card: {row.cardName}. It isn't in My cards.</p>}
-      {row.kind === 'one-of' && <p className="muted">Backups made before this version don't say which card they are from. They are shown once, here.</p>}
       <p>{row.lastBackup ? `Last backup: ${whenWords(row.lastBackup)}` : 'No backup yet.'}</p>
       {row.backups > 0 && (
         <p>

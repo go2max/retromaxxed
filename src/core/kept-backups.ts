@@ -156,11 +156,11 @@ export function groupKept(holders: Holder[], backups: BackupFacts[], folders: Fo
       acc.kind === 'mine'
         ? (acc.holder?.name ?? 'Card')
         : acc.kind === 'one-of'
-          ? `One of these cards: ${acc.candidates.join(', ')}`
+          ? `One of these cards: ${acc.candidates.join(', ')}.`
           : `A card that isn't in My cards${size !== null ? `, ${cardSizeWords(size)}` : ''}`
     const problems: string[] = []
     if (acc.folderProblem) problems.push("The kept saves for this card couldn't be read, so they are not counted.")
-    if (acc.kind === 'one-of') problems.push("Backups made before this version don't say which of these cards they are from.")
+    if (acc.kind === 'one-of') problems.push("Backups made before this version don't say which.")
     rows.push({
       id: acc.id,
       kind: acc.kind,

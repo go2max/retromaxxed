@@ -84,8 +84,8 @@ describe('groups from the disk: cards that look the same by size', () => {
     expect(rows).toHaveLength(1)
     const row = rows[0]!
     expect(row.kind).toBe('one-of')
-    expect(row.heading).toBe('One of these cards: Left handheld, Right handheld')
-    expect(row.problems).toContain("Backups made before this version don't say which of these cards they are from.")
+    expect(row.heading).toBe('One of these cards: Left handheld, Right handheld.')
+    expect(row.problems).toEqual(["Backups made before this version don't say which."])
     expect(row.backups).toBe(2)
     expect(items.get(row.id)?.map((b) => b.name)).toEqual(['old-2.zip', 'old-1.zip'])
   })
