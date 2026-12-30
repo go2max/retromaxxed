@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import { useHelpLevel } from '../../help-level/useHelpLevel'
 import type { CardTestResult } from '../../../../core/test-run/card-test'
@@ -52,6 +52,8 @@ interface NeedChoice {
 interface PlanView {
   planId: string
   partition: string
+  /** Dropped things that were left out, and the one line that says so. */
+  leftOutLine: string | null
   zipOffers: ZipOffer[]
   items: PlanItem[]
   needChoice: NeedChoice[]
@@ -91,7 +93,7 @@ interface Outcome {
 const mb = (bytes: number) =>
   bytes < 1e6 ? `${Math.max(1, Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 
-function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
+function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
   const help = useHelpLevel()
   // "Do it for me" shows the filled-in console with its reason and a Change control. Until the person has answered,
   // or in "Let me decide", every choice is shown open.
@@ -136,11 +138,44 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     return result.value as Outcome
   }
 
-  const choose = async (partition: number | null) => {
+  // Starts once, as the Games tab asked: its file dialog, or the files it staged from a drop.
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || start === undefined) return
+    started.current = true
+    void choose(null, start === 'dropped')
+    // Only on the first show: a request is used once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start])
+
+  /** A drop on this screen: the main process stages the paths (the window gets none back), then the plan shows them added. */
+  const dropHere = async () => {
+    if (busy || progress !== null) return
+    const staged = await window.studio.dropGames(driveId)
+    if (!staged.ok) {
+      setMessage(staged.reason)
+      return
+    }
+    await choose(null, true)
+  }
+
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+    event.preventDefault()
+    void dropHere()
+  }
+
+  const choose = async (partition: number | null, fromDrop = false) => {
     setBusy(true)
     setMessage(null)
     setOutcome(null)
-    const value = explain(await run('choose', partition === null ? {} : { partition }))
+    const args = { ...(partition === null ? {} : { partition }), ...(fromDrop ? { fromDrop: true } : {}) }
+    const value = explain(await run('choose', args))
     setBusy(false)
     if (!value) return
     if (value.status === 'choose-partition') {
@@ -210,9 +245,16 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
   const canTest = plan?.items.some((i) => i.status === 'ready' && TESTABLE_GAME.test(i.to ?? '')) ?? false
 
   const readyNames = plan?.items.filter((i) => i.status === 'ready') ?? []
+  // Ready games by console, with count and size: the one screen's summary before the one button.
+  const totals = [...readyNames.reduce((m, i) => {
+    const t = m.get(i.console ?? '') ?? { name: i.console ?? '', count: 0, bytes: 0 }
+    t.count += 1
+    t.bytes += i.bytes
+    return m.set(i.console ?? '', t)
+  }, new Map<string, { name: string; count: number; bytes: number }>()).values()]
 
   return (
-    <div className="importer">
+    <div className="importer" onDragOver={onDragOver} onDrop={onDrop}>
       <section className="importer-step">
         <h3>Choose files</h3>
         <p className="muted">
@@ -255,6 +297,16 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
             Games partition: {plan.partition}. Free space {mb(plan.freeBytes)}.{plan.readyCount > 0 && ` The copy needs ${mb(plan.neededBytes)}, including 64 MB kept free.`}
           </p>
           {plan.blocked && <p className="warning">{plan.blocked}</p>}
+          {plan.leftOutLine && <p className="muted small">{plan.leftOutLine}</p>}
+          {totals.length > 0 && (
+            <ul className="importer-totals">
+              {totals.map((t) => (
+                <li key={t.name}>
+                  {t.name}: {t.count} {t.count === 1 ? 'game' : 'games'}, {mb(t.bytes)}
+                </li>
+              ))}
+            </ul>
+          )}
           {plan.typeChoices.map((type) => {
             const open = technical || openTypes[type.ext] === true
             const selectId = `console-${type.ext}`
@@ -373,7 +425,7 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
           )}
           {plan.readyCount > 0 && (
             <button type="button" className="primary" onClick={() => void copy()} disabled={busy || plan.blocked !== null || plan.needChoice.length > 0}>
-              Copy {readyNames.length} {readyNames.length === 1 ? 'file' : 'files'}
+              Add {readyNames.length} {readyNames.length === 1 ? 'game' : 'games'}
             </button>
           )}
         </section>
@@ -381,7 +433,7 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
 
       {outcome && (
         <section className="importer-step" role="status">
-          <h3>{outcome.status === 'done' ? 'Copied' : 'Not finished'}</h3>
+          <h3>{outcome.status === 'done' ? 'Games added' : 'Not finished'}</h3>
           <p>{outcome.message}</p>
           {outcome.undo && <p className="muted small">{outcome.undo}</p>}
           {tests && <CopyTests tests={tests} />}

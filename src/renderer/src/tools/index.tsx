@@ -27,7 +27,12 @@ export interface ToolScreenProps {
   openTool?: (id: string) => void
   /** Tells the Tools tab whether this tool holds choices that leaving would drop. Stable across renders. */
   onUnsaved?: (unsaved: boolean) => void
+  /** How the tool was asked to start: "choose" opens its file dialog, "dropped" plans the files dropped on the Games tab. */
+  start?: ToolStart
 }
+
+/** A start asked for by another screen. Only "Add games" uses one. */
+export type ToolStart = 'choose' | 'dropped'
 
 export interface ToolScreen {
   id: string
@@ -62,7 +67,7 @@ export function ToolsTab({
   /** A tool to open at once, asked for by the Help tab. */
   startTool?: string | null
   /** The same from another screen, as a new object each time. Only a known tool opens. */
-  request?: { id: string; picked?: HandedGame[] } | null
+  request?: { id: string; picked?: HandedGame[]; start?: ToolStart } | null
 }) {
   const [openId, setOpenId] = useState<string | null>(startTool)
   // Tells the card page that a tool is open, so only the tool shows its own "Help with this page" (see Report.tsx).
@@ -156,7 +161,7 @@ export function ToolsTab({
           <HelpWithPage page={open.id} />
           <ToolProblemHelp />
         </div>
-        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
+        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} start={request && request.id === open.id ? request.start : undefined} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }
