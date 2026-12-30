@@ -1,0 +1,34 @@
+.note-all {
+  margin: 0.75rem 0 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.note-all-reading,
+.note-all-result {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.note-all-reading {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.note-all-reading p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.note-all-reading progress {
+  grid-column: 1;
+  width: 100%;
+}
+
+.note-all-result p {
+  margin: 0;
+}
+
+.note-all-actions {
+  margin-top: 0.25rem !important;
+}

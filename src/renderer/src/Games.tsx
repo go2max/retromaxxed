@@ -21,6 +21,8 @@ import { ProblemsList } from './handheld/ProblemsList'
 import { CompareContents, type SameState } from './SameContent'
 import type { ProblemsState } from './handheld/useProblems'
 import { GameFacts } from './games/GameFacts'
+import { NoteAll } from './games/NoteAll'
+import { useGameNotes } from './games/useGameNotes'
 
 /** Duplicate games shown per console before "Show all". */
 const GROUP_LIMIT = 50
@@ -295,6 +297,7 @@ function Listing({
 }) {
   const { mode, text, consoles, region, setConsoles, setRegion, clearFilters } = view
   const adv = view.filters
+  const gameNotes = useGameNotes(driveId)
   const deferredText = useDeferredValue(text)
   const filtering = deferredText.trim() !== '' || consoles.length > 0 || adv.active
   const preferId = useId()
@@ -307,11 +310,14 @@ function Listing({
   }, [library.games])
 
   const result = useMemo(
-    () => searchGames(library.games, { text: deferredText, consoles, allowed }),
-    [library.games, deferredText, consoles, allowed]
+    () => searchGames(library.games, { text: deferredText, consoles, allowed, notes: gameNotes.notes }),
+    [library.games, deferredText, consoles, allowed, gameNotes.notes]
   )
   // Games that match the search text alone, before the console filter. Used for the counts beside each console.
-  const textMatch = useMemo(() => matchGames(library.games, { text: deferredText, allowed }), [library.games, deferredText, allowed])
+  const textMatch = useMemo(
+    () => matchGames(library.games, { text: deferredText, allowed, notes: gameNotes.notes }),
+    [library.games, deferredText, allowed, gameNotes.notes]
+  )
   const textIds = textMatch.ids
   const groups = useMemo(
     () => (mode === 'duplicates' ? findDuplicates(library.games, region) : []),
@@ -407,6 +413,7 @@ function Listing({
 
   return (
     <>
+      <NoteAll driveId={driveId} onSaved={gameNotes.reload} />
       {mode === 'duplicates' && (
         <div className="dup-intro-row">
           <p className="muted dup-intro">Matched by name. Check before you set anything aside.</p>
