@@ -119,6 +119,14 @@ describe('copy anyway: one flagged file, chosen by the person', () => {
     expect(withChoice.items[0]!.status).toBe('ready')
   })
 
+  it('a game file that would go to the ports folder is never offered', () => {
+    const consoles = [{ ...consolesForExt('.sh')[0]!, folder: 'ports', extensions: ['.pck'] }]
+    const file = flagged('made-up-pack.pck')
+    const plan = planImport({ files: [file], choices: { '.pck': 'ports' }, existing: new Set(), cardGames: [], freeBytes: 1e9, fat: false, anyway: new Set([0]), consoles })
+    expect(plan.items[0]!.copyAnyway).toBe(false)
+    expect(plan.items[0]!.status).toBe('refused')
+  })
+
   it('an id the plan never offered the choice for is refused', () => {
     const plan = planWith([flagged('made-up-flagged.nes')], [0, 7])
     expect(plan.invalidAnyway).toEqual([7])

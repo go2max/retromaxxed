@@ -232,7 +232,7 @@ export function planImport(input: PlanInput): ImportPlan {
     const kind = kindOfName(baseAt(i))
     if (kind === 'program') return
     const folder = destinationFor(extAt(i), input.choices, consoles)
-    item.copyAnyway = kind === 'game' || (folder !== null && isGameFolder(folder))
+    item.copyAnyway = folder === null ? kind === 'game' : isGameFolder(folder)
     item.chosen = anyway.has(i) && item.copyAnyway
   })
   const invalidAnyway = [...anyway].filter((i) => !(items[i]?.copyAnyway)).sort((a, b) => a - b)
