@@ -1323,3 +1323,19 @@ export async function cardQuestion(drive: Drive, vault: string, now: Date = new 
     .slice(0, MAX_QUESTION_COPIES)
   return { state, name: nameOfOld(oldFolder, fingerprintOf(drive) ?? ''), keptSaves: kept.length, newestDay: newest, copies }
 }
+
+/**
+ * After a finished write of one of our own jobs (new cards, format, move): the card's new mark is linked to the folder
+ * its old mark used, so its copies stay with it. Only a strong mark is linked; a card without volume ids has nothing to
+ * tell it apart by. Nothing is linked while a question is open (the old copies may belong to another card).
+ */
+export async function linkAfterWrite(vault: string, before: Drive, after: Drive): Promise<'linked' | 'same' | 'nothing'> {
+  const newKey = cardKeyOf(after)
+  const sizes = fingerprintOf(after)
+  if (newKey === null || sizes === null || newKey === sizes) return 'nothing'
+  if (newKey === (cardKeyOf(before) ?? '')) return 'same'
+  const choice = await resolveCardFolder(before, vault)
+  const folder = choice.kind === 'own' && !choice.openQuestion ? choice.folder : choice.kind === 'linked' ? choice.folder : null
+  if (folder === null) return 'nothing'
+  return (await linkCardFolder(folder, newKey)) ? 'linked' : 'nothing'
+}
