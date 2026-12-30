@@ -137,6 +137,8 @@ const NOT_CARD = new Set<string>([
   'handheld:wifi',
   'help-level:get',
   'help-level:set',
+  // This computer's country, read only: the region the duplicates page suggests. Nothing is sent or written.
+  'region:computer',
   // Browser links, the copy's choice, and the safe files settings: the app's own folder on this computer only.
   'help:outside', 'move:copy-consoles', 'move:copy-choice',
   'safe-files:status', 'safe-files:consent', 'safe-files:save-key', 'safe-files:remove-key', 'safe-files:open-key-page',
