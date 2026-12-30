@@ -213,6 +213,17 @@ describe('start-up files restore', () => {
     expect(folder?.refused[0]?.reason).toMatch(/folder or link/)
   })
 
+  it('says plainly why a picture in the backup is not put back, without calling it a start-up file', async () => {
+    await backupOf('pictures.zip', [
+      { path: 'boot/screen-a.dtb', data: SCREEN_B },
+      { path: 'boot/battery_0.bmp', data: Buffer.from('a battery picture') }
+    ])
+    const preview = await planBootRestore(drive, vault, 'pictures.zip')
+    const line = preview?.refused.find((r) => r.name === 'battery_0.bmp')
+    expect(line?.reason).toBe('Only boot.ini and screen files (.dtb) are put back, so this file was left as it is on the card.')
+    expect(preview?.refused.some((r) => /start-up file is not a start-up file/.test(r.reason))).toBe(false)
+  })
+
   it('refuses a card whose BOOT folder is missing, saying so', async () => {
     await backupOf('nocard.zip', goodFiles())
     const noBoot = cardOf('No boot', [{ label: 'EASYROMS', mountPath: games }])

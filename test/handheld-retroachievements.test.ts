@@ -60,7 +60,7 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 function boot(stage: string, extra: Record<string, string> = {}) {
-  return spawnSync('bash', [join(fs, 'usr', 'local', 'bin', 'boot.sh'), stage], { env: env(extra), encoding: 'utf8', timeout: 30000 })
+  return spawnSync('bash', [join(fs, 'usr', 'local', 'bin', 'boot.sh'), stage], { env: env(extra), encoding: 'utf8', timeout: 120_000 })
 }
 
 function every(): Record<string, string> {

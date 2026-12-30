@@ -319,7 +319,7 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
     const r = spawnSync('bash', [hook], {
       env: { PATH: `${bin}:${process.env.PATH}`, RK3326_STUDIO_TEST_ROOT: root, RK3326_STUDIO_TEST_MOUNTPOINT: join(bin, 'mountpoint'), HOME: root },
       encoding: 'utf8',
-      timeout: 30_000
+      timeout: 120_000
     })
     expect(r.status).toBe(0)
     // The copy runs in the background: wait for it, up to 20 seconds.
@@ -476,7 +476,7 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
       found = versionsOf().length === 451
     }
     expect(found).toBe(true)
-  })
+  }, 120_000) // 450 saves, each checked by the real script: about 18 s on a free computer.
 
   it('states never crowd out in-game saves; the oldest states go first, and the last of each save stays', () => {
     // Room: 3000 bytes in all, 1000 of it for states.

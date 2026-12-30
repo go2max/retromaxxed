@@ -22,8 +22,12 @@ export const STEP_WORDS: Record<StepWord, string> = {
   'not-yet': 'Not yet'
 }
 
+/**
+ * ArkOS and its successors (dArkOS, dArkOSRE and others) look alike from the parts of the card a computer can open
+ * (issue #6), so this must not say that the card's own system is unmaintained: a dArkOS card is maintained.
+ */
 export const NOT_MAINTAINED =
-  "ArkOS isn't maintained any more. You can move to a maintained system on a new card, and keep this one as it is."
+  "If this card has the original ArkOS: it isn't maintained any more. You can move to a maintained system on a new card, and keep this one as it is. A card with dArkOS or another successor of ArkOS doesn't need this."
 
 /**
  * What step 6 says about the charger. Projects disagree (one says to connect it, another to leave it out), so the

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat, readdir, readFile } from 'node:fs/promises'
-import { applyBootFiles, bootPartitions, bootRefusal, MAX_BOOT_FILES } from './changes'
+import { applyBootFiles, bootPartitions, bootRefusal, MAX_BOOT_FILES, NOT_START_UP } from './changes'
 import { checkStartUpFolder } from './start-up-check'
 import { checkBackup, listBackups, readBackupFiles, readBackupIdentity } from './backup'
 import { checkDrive } from './safety'
@@ -165,7 +165,8 @@ export async function planBootRestore(drive: Drive, vault: string, name: string)
   for (const [path, data] of [...read.files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const base = path.slice('boot/'.length)
     const why = bootRefusal(base)
-    if (why !== null) refused.push({ name: base, reason: `This start-up file ${why}, so it wasn't put back.` })
+    if (why === NOT_START_UP) refused.push({ name: base, reason: "Only boot.ini and screen files (.dtb) are put back, so this file was left as it is on the card." })
+    else if (why !== null) refused.push({ name: base, reason: `This file ${why}, so it wasn't put back.` })
     else if (data.length === 0 || data.every((b) => b === 0)) refused.push({ name: base, reason: "This file is empty in the backup, so it wasn't put back." })
     else backupFiles.push({ name: base, data })
   }

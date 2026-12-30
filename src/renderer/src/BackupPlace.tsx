@@ -35,20 +35,24 @@ function placeLine(status: PlaceStatus): string {
 
 export function useBackupPlace() {
   const [status, setStatus] = useState<PlaceStatus | null>(null)
+  // False until the first answer: until then the folder is still being looked at, not unreadable.
+  const [failed, setFailed] = useState(false)
   const refresh = useCallback(async () => {
     try {
       setStatus(await window.studio.backupPlaceStatus())
+      setFailed(false)
     } catch {
       setStatus(null)
+      setFailed(true)
     }
   }, [])
   useEffect(() => {
     void refresh()
   }, [refresh])
-  return { status, setStatus, refresh }
+  return { status, failed, setStatus, refresh }
 }
 
-export function BackupPlace({ status, setStatus, refresh }: { status: PlaceStatus | null; setStatus: (s: PlaceStatus) => void; refresh: () => Promise<void> }) {
+export function BackupPlace({ status, failed = false, setStatus, refresh }: { status: PlaceStatus | null; failed?: boolean; setStatus: (s: PlaceStatus) => void; refresh: () => Promise<void> }) {
   const [choice, setChoice] = useState<PlaceChoice | null>(null)
   const [moving, setMoving] = useState<{ done: number; total: number } | null>(null)
   const [result, setResult] = useState<PlaceMove | null>(null)
@@ -102,7 +106,7 @@ export function BackupPlace({ status, setStatus, refresh }: { status: PlaceStatu
     return (
       <section className="section">
         <h2>Where backups are kept</h2>
-        <p className="muted">Couldn't read where backups are kept. Nothing was changed.</p>
+        <p className="muted">{failed ? "Couldn't read where backups are kept. Nothing was changed." : 'Looking at the backup folder…'}</p>
       </section>
     )
   }
