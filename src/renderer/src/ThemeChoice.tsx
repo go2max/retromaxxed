@@ -59,7 +59,8 @@ export function ThemeChoiceControl() {
 
   return (
     <div className="theme-choice">
-      <p id={labelId}>Colours</p>
+      {/* Read as the group's name; the Settings part shows "Colours and looks" as the one visible heading. */}
+      <p id={labelId} className="sr-only">Colours</p>
       <fieldset className="segmented" aria-labelledby={labelId}>
         {THEME_CHOICES.map((value) => (
           <label key={value}>

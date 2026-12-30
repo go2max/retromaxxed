@@ -639,7 +639,8 @@ export function Report({
   onStartToolUsed,
   kind,
   wide = false,
-  sections = null
+  sections = null,
+  onSectionPick
 }: {
   report: CardReport
   /** The card's name as the card list shows it, so one card never has two names. The sample keeps its own title. */
@@ -657,6 +658,8 @@ export function Report({
   wide?: boolean
   /** The sidebar place for the sections of this card, when it is on screen. Null: none here. */
   sections?: HTMLElement | null
+  /** A section clicked in the sidebar: the page shows this card again first (Settings, Help or Start may be open). */
+  onSectionPick?: () => void
 }) {
   const [tab, setTab] = useState<TabId>(openTool !== null ? 'tools' : 'overview')
   // A game's "Button layout" link: the Handheld tab opens with that game chosen.
@@ -871,7 +874,7 @@ export function Report({
         }}
       />
       {!(tab === 'tools' && toolOpen) && <HelpWithPage page={tab} />}
-      {wide && sections && createPortal(<SectionTabs value={tab} onChange={changeTab} vertical />, sections)}
+      {wide && sections && createPortal(<SectionTabs value={tab} onChange={(id) => { onSectionPick?.(); changeTab(id) }} vertical />, sections)}
       <Tabs
         value={tab}
         onChange={changeTab}

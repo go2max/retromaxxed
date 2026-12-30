@@ -16,7 +16,7 @@ export function SettingsPage({ focus, onExit }: { focus: SettingsFocus; onExit: 
       <h1 id="settings-title" tabIndex={-1}>
         Settings
       </h1>
-      <p className="muted">These settings are kept on this computer. Start takes you back to the cards.</p>
+      <p className="muted">These settings are kept on this computer.</p>
       <SettingsPartsList focus={focus} />
       <p>
         <button className="outline" onClick={onExit}>
@@ -58,7 +58,7 @@ function SettingsPartsList({ focus }: { focus: SettingsFocus }) {
         <ThemeChoiceControl />
       </section>
 
-      <section className="settings-part" id="settings-safe-files" data-part="safe-files" aria-labelledby="safe-files-title">
+      <section className="settings-part settings-part-safe" id="settings-safe-files" data-part="safe-files" aria-labelledby="safe-files-title">
         <SafeFilesSettings part />
       </section>
 

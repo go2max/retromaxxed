@@ -143,13 +143,19 @@ html, .side, .console-options { scrollbar-width: thin; scrollbar-color: var(--gr
 .section-tab:hover { background: var(--hover); color: var(--text); }
 .section-tab[aria-selected='true'] { color: var(--text); font-weight: 600; background: var(--hover); }
 .side-settings { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.side-bottom { display: grid; gap: 1.5rem; margin-top: auto; }
+/* While Settings, Help or Start is open, the last card's sections stay listed, but none of them looks like the current page. */
+.side-sections.quiet .section-tab[aria-selected='true'] { background: transparent; font-weight: 400; color: var(--muted); }
 .settings-signal { margin: 0; color: var(--accent); font-size: 12px; }
 /* The Settings page: one heading per part, a hairline between the parts, space around each. */
 .settings-page { display: grid; gap: 1.5rem; max-width: 40rem; min-width: 0; }
 .settings-parts { display: grid; }
 .settings-part { display: grid; gap: 0.75rem; justify-items: start; padding: 1.5rem 0; border-top: 1px solid var(--line); min-width: 0; }
 .settings-part:first-child { border-top: 0; padding-top: 0; }
-.settings-part > h2 { margin: 0; }
+.settings-part > h2, .settings-part .safe-files h2 { margin: 0; padding: 0; border: 0; font-size: 15px; }
+/* Safe files draws its own heading; in Settings it has the same spacing as the other parts (no second line). */
+.settings-part-safe { display: block; }
+.settings-part-safe .safe-files { gap: 0.75rem; }
 .settings-part h2:focus-visible, .settings-page h1:focus-visible { outline-offset: 4px; }
 .about-part { display: grid; gap: 0.75rem; justify-items: start; color: var(--muted); }
 .about-part p { margin: 0; }
@@ -1047,4 +1053,15 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
   .cards ul { gap: 0.5rem 1.5rem; }
   .cards ul li { display: grid; gap: 0.15rem; max-width: 13rem; }
   .card-job { display: block; width: 100%; padding: 0; white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* Narrow window (below 760 px): two tidy rows. Row 1: the name, Start, the cards. Row 2: Set up new cards, My cards,
+   Help, Settings. The line under the name and the "No card needed" heading are left out on screen (the heading stays
+   for screen readers). */
+@media (max-width: 759px) {
+  .brand-sub { display: none; }
+  .side-bottom { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-top: 0; }
+  .no-card, .no-card ul, .side-foot { display: contents; }
+  .no-card h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
+  .side-foot button.link { font-size: 13px; }
 }

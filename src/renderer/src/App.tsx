@@ -35,6 +35,8 @@ export function App() {
   const lastStates = useRef(new Map<string, string>())
   const [listFailed, setListFailed] = useState(false)
   const [report, setReport] = useState<CardReport | null>(null)
+  /** The last card shown, kept when Start is open: it stays listed with its sections, and one click leads back to it. */
+  const [backTo, setBackTo] = useState<CardReport | null>(null)
   /** Card pages kept mounted (hidden) while a tool is open on them or a job runs there. Oldest first. */
   const [kept, setKept] = useState<CardReport[]>([])
   /** A card that was taken out while its page is open: its last result stays, and nothing can be written. */
@@ -194,6 +196,7 @@ export function App() {
     setEjectedId(id)
     // Only close the report if it is still showing the card that was ejected.
     setReport((current) => (current?.driveId === id ? null : current))
+    setBackTo((current) => (current?.driveId === id ? null : current))
   }, [])
 
   // A tool's refusal offers to open the card in the way. The page opens it the same way the sidebar does.
@@ -213,8 +216,13 @@ export function App() {
   jobsRef.current = jobs
   const pages: CardReport[] = report ? [...kept.filter((p) => p.driveId !== report.driveId), report] : kept
   const overlayOpen = moving !== null || formatting !== null || settingsOpen || guidedOpen || ejectedId !== null
-  // The sections of the shown card are in the sidebar only while its page is on screen (not under Help, Settings or a move).
-  const showSections = wide && report !== null && !overlayOpen && helpView === null
+  // The card listed in the sidebar with its sections: the open one, or the last one while Start, Settings or Help is open.
+  // Its sections are quiet (no highlight) unless its page is on screen.
+  const sideReport = report ?? backTo
+  const sideQuiet = report === null || overlayOpen || helpView !== null
+  const showSections = wide && sideReport !== null
+  // The card kept for Start's "back" entry stays mounted (hidden) so its sections can be drawn and a click can show it.
+  const pagesWithBack = sideReport && !pages.some((p) => p.driveId === sideReport.driveId) ? [...pages, sideReport] : pages
   const pageKey = (id: string) => `${id}#${epochs.current.get(id) ?? 0}`
 
   // Keeps a page while a tool is open on its card or a job runs there; drops the rest, as before. At most KEPT_MAX pages:
@@ -382,7 +390,16 @@ export function App() {
     setMoving(null)
     setFormatting(null)
     setSettingsOpen(false)
+    if (report) setBackTo(report)
     setReport(null)
+  }
+  // A section clicked while Settings, Help, a move or Start is open shows that card's page again.
+  const backToCard = () => {
+    setHelpView(null)
+    setSettingsOpen(false)
+    setMoving(null)
+    setFormatting(null)
+    if (!report && backTo) setReport(kept.find((p) => p.driveId === backTo.driveId) ?? backTo)
   }
   const goPlace = (selector: string) => {
     goStart()
@@ -429,12 +446,12 @@ export function App() {
           <p className="sr-only" aria-live="polite">{announce}</p>
           <ul>
             {cards?.map((card) => {
-              const shownHere = showSections && report?.driveId === card.id && !report.isSample
+              const shownHere = showSections && sideReport?.driveId === card.id && !sideReport.isSample
               return (
               <li key={card.id}>
                 <button
                   className="nav-item"
-                  aria-current={report?.driveId === card.id}
+                  aria-current={!sideQuiet && report?.driveId === card.id ? 'true' : undefined}
                   onClick={() => {
                     setMoving(null)
                     void window.studio.markCardSeen(card.id)
@@ -452,16 +469,16 @@ export function App() {
                   </span>
                 )}
                 {/* The card's sections go here, under the open card (wide windows only). */}
-                {shownHere && <div className="side-sections" ref={setSectionsEl} />}
+                {shownHere && <div className={sideQuiet ? 'side-sections quiet' : 'side-sections'} ref={setSectionsEl} />}
               </li>
               )
             })}
-            {report?.isSample && (
+            {sideReport?.isSample && (
               <li>
-                <button className="nav-item" aria-current="true">
+                <button className="nav-item" aria-current={!sideQuiet && report?.isSample ? 'true' : undefined} onClick={backToCard}>
                   Sample card
                 </button>
-                {showSections && <div className="side-sections" ref={setSectionsEl} />}
+                {showSections && <div className={sideQuiet ? 'side-sections quiet' : 'side-sections'} ref={setSectionsEl} />}
               </li>
             )}
           </ul>
@@ -469,6 +486,7 @@ export function App() {
           {listFailed && <p>Your computer didn't share its list of drives. We'll keep trying.</p>}
         </nav>
 
+        <div className="side-bottom">
         <nav className="no-card" aria-label="No card needed">
           <h2>No card needed</h2>
           <ul>
@@ -495,6 +513,7 @@ export function App() {
             </button>
             <SettingsSignal />
           </div>
+        </div>
         </div>
       </aside>
 
@@ -531,7 +550,7 @@ export function App() {
         {/* The card pages. Always mounted: a page that is not shown is hidden, never unmounted, so a running tool keeps
             its state, and a tool that is open is not cancelled by a change of card. */}
         <div ref={pagesRef} hidden={!report || overlayOpen}>
-          {pages.map((r) => {
+          {pagesWithBack.map((r) => {
             const shown = report?.driveId === r.driveId
             const gone = takenOut === r.driveId
             return (
@@ -550,7 +569,8 @@ export function App() {
                     onFormat={() => setFormatting(r.system.family === 'arkos-family' ? r.driveId : NO_SYSTEM_CARD)}
                     onNewCards={() => makeNewCards(r.driveId)}
                     wide={wide}
-                    sections={showSections && r.driveId === report?.driveId ? sectionsEl : null}
+                    sections={showSections && r.driveId === sideReport?.driveId ? sectionsEl : null}
+                    onSectionPick={backToCard}
                     startTool={toolFor?.driveId === r.driveId ? toolFor.tool : null}
                     onStartToolUsed={() => setToolFor(null)}
                     kind={{

@@ -26,7 +26,7 @@ describe('one list of sections', () => {
 
   it('the sidebar list and the bar both draw that one list (SectionTabs), and the bar is left out on a wide window', () => {
     const report = read(join(SRC, 'Report.tsx'))
-    expect(report).toContain("createPortal(<SectionTabs value={tab} onChange={changeTab} vertical />, sections)")
+    expect(report).toContain("createPortal(<SectionTabs value={tab} onChange={(id) => { onSectionPick?.(); changeTab(id) }} vertical />, sections)")
     expect(report).toContain('bar={!wide}')
     expect(read(join(SRC, 'Tabs.tsx'))).toContain('aria-orientation={vertical ?')
   })
@@ -38,6 +38,9 @@ describe('one list of sections', () => {
     expect(tabs).toContain("id={`tab-${tab.id}`}")
     expect(tabs).toContain("aria-controls={`panel-${tab.id}`}")
     expect(tabs).toContain('role="tabpanel" id={`panel-${value}`}')
+    // The Tools panel is kept mounted under the other sections, so a running tool is not lost (see Tabs.tsx).
+    expect(tabs).toContain('id="panel-tools"')
+    expect(tabs).toContain("hidden={value !== 'tools'}")
   })
 })
 
@@ -145,7 +148,7 @@ describe('the sidebar layout', () => {
   it('the sections are drawn under the open card only on a wide window (760 px or more)', () => {
     const app = read(join(SRC, 'App.tsx'))
     expect(app).toContain("'(min-width: 760px)'")
-    expect(app).toContain('const showSections = wide && report !== null')
+    expect(app).toContain('const showSections = wide && sideReport !== null')
   })
 
   it('the sidebar folds below 760 px, and the bar of sections comes back with it', () => {
@@ -171,5 +174,44 @@ describe('the sidebar layout', () => {
     expect(read(join(SRC, 'App.tsx'))).toContain("goPlace('#my-cards-title')")
     expect(read(join(SRC, 'setup', 'SetUp.tsx'))).toContain('id="new-cards-entry"')
     expect(read(join(SRC, 'my-cards', 'MyCards.tsx'))).toContain('id="my-cards-title"')
+  })
+})
+
+describe('the open card while Settings, Help or Start is open', () => {
+  it('the card is not the current page then: aria-current only when its page is on screen', () => {
+    const app = read(join(SRC, 'App.tsx'))
+    expect(app).toContain("aria-current={!sideQuiet && report?.driveId === card.id ? 'true' : undefined}")
+    expect(app).toContain("className={sideQuiet ? 'side-sections quiet' : 'side-sections'}")
+  })
+
+  it('its sections stay listed, and a section click shows the card again', () => {
+    const app = read(join(SRC, 'App.tsx'))
+    expect(app).toContain('Sample card\n                </button>')
+    expect(app).toContain("aria-current={!sideQuiet && report?.isSample ? 'true' : undefined} onClick={backToCard}")
+    expect(app).toContain('const backTo')
+    expect(app).toContain('if (report) setBackTo(report)')
+    expect(app).toContain('onSectionPick={backToCard}')
+    expect(read(join(SRC, 'Report.tsx'))).toContain('onSectionPick?.(); changeTab(id)')
+  })
+
+  it('the explanation line under Settings is gone', () => {
+    expect(read(join(SRC, 'Settings.tsx'))).not.toContain('Start takes you back')
+  })
+})
+
+describe('one heading per Settings part', () => {
+  it('the controls keep their names, but their captions are read only', () => {
+    expect(read(join(SRC, 'help-level', 'HelpLevelControl.tsx'))).toContain('className="sr-only">How much it does')
+    expect(read(join(SRC, 'ThemeChoice.tsx'))).toContain('className="sr-only">Colours')
+    expect(read(join(SRC, 'ThemeChoice.tsx'))).toContain('aria-labelledby={labelId}')
+  })
+})
+
+describe('the open tool', () => {
+  it('its run function is stable, so the start-up status read is not started again on every render (Escape waits for running reads)', () => {
+    const tools = read(join(SRC, 'tools', 'index.tsx'))
+    expect(tools).toContain('const runTool = useCallback(')
+    expect(tools).toContain('[toolId, driveId]')
+    expect(tools).toContain('run={runTool}')
   })
 })

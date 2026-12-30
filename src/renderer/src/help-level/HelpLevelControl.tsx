@@ -11,7 +11,8 @@ export function HelpLevelControl() {
 
   return (
     <div className="help-level-choice">
-      <p id={labelId}>How much it does</p>
+      {/* Read by screen readers as the group's name; the Settings part shows the heading once. */}
+      <p id={labelId} className="sr-only">How much it does</p>
       <fieldset className="segmented" aria-labelledby={labelId}>
         {HELP_LEVELS.map((value) => (
           <label key={value}>

@@ -89,8 +89,14 @@ export function Tabs({
   return (
     <div className="tabs-wrap">
       {bar && <SectionTabs value={value} onChange={onChange} />}
-      <div role="tabpanel" id={`panel-${value}`} aria-labelledby={`tab-${value}`} tabIndex={0} className="panel">
-        {panels[value]}
+      {value !== 'tools' && (
+        <div role="tabpanel" id={`panel-${value}`} aria-labelledby={`tab-${value}`} tabIndex={0} className="panel">
+          {panels[value]}
+        </div>
+      )}
+      {/* The Tools panel stays mounted (hidden) when another section is shown: an open or running tool keeps its state. */}
+      <div role="tabpanel" id="panel-tools" aria-labelledby="tab-tools" tabIndex={0} className="panel" hidden={value !== 'tools'}>
+        {panels.tools}
       </div>
     </div>
   )
