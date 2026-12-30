@@ -290,9 +290,10 @@ const api = {
       ipcRenderer.removeListener('duplicates:progress', listener)
     }
   },
-  undoChange: (id: string, changeId: string): Promise<UndoOutcome | null> => ipcRenderer.invoke('changes:undo', id, changeId),
-  undoGroup: (id: string, groupId: string, title: string): Promise<UndoOutcome | null> =>
-    ipcRenderer.invoke('changes:undoGroup', id, groupId, title),
+  undoChange: (id: string, changeId: string, anyway?: boolean): Promise<UndoOutcome | null> =>
+    ipcRenderer.invoke('changes:undo', id, changeId, anyway === true),
+  undoGroup: (id: string, groupId: string, title: string, anyway?: boolean): Promise<UndoOutcome | null> =>
+    ipcRenderer.invoke('changes:undoGroup', id, groupId, title, anyway === true),
   /** Freeing space: what would be deleted and what stays. Only reads. */
   freePreview: (id: string, changeId: string): Promise<FreePreviewOutcome | null> => ipcRenderer.invoke('changes:freePreview', id, changeId),
   /** Deletes the archive copies of one set-aside change. `typed` must be DELETE. */
