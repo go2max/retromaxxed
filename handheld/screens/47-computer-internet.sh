@@ -231,6 +231,7 @@ uin_plain_setup() {
   else
     USB_NET_WHY="Connected. An address on the internet answered through the computer. Wi-Fi keeps its own route."
   fi
+  uin_names
   USB_NET_GW="$gw"
   return 0
 }
@@ -241,6 +242,13 @@ uin_plain_setup() {
 uin_nm_on() {
   command -v nmcli >/dev/null 2>&1 || return 1
   [ "$(as_root nmcli -t -f RUNNING general 2>/dev/null | head -n 1)" = running ]
+}
+
+# "Connected" counts an answer from an address in numbers. Games and updates use names, so it is said when those don't work.
+uin_names() {
+  command -v getent >/dev/null 2>&1 || return 0
+  uin_timed getent hosts github.com >/dev/null 2>&1 && return 0
+  USB_NET_WHY="$USB_NET_WHY Names such as github.com could not be looked up, so most programs won't reach the internet yet."
 }
 
 # Removes our connection by its name, and nothing else. Safe when it is not there.
@@ -257,7 +265,7 @@ uin_nm_addr() { as_root nmcli -t -f IP4.ADDRESS,IP4.GATEWAY device show "$USB_NE
 uin_nm_gw() { as_root nmcli -t -f IP4.ADDRESS,IP4.GATEWAY device show "$USB_NET_IF" 2>/dev/null | sed -n 's/^IP4\.GATEWAY:\(.*\)$/\1/p' | head -n 1; }
 
 # Brings usb0 up through NetworkManager: a connection with an automatic address, a route metric worse than Wi-Fi's
-# (900), no DNS change, and a DHCP time limit. A device NetworkManager does not manage is made managed for this start,
+# (900), the computer's name service only behind Wi-Fi's (priority 200, Wi-Fi has 100), and a DHCP time limit. A device NetworkManager does not manage is made managed for this start,
 # and set back at Stop.
 uin_nm_start() {
   local i st addr ip gw
@@ -271,7 +279,7 @@ uin_nm_start() {
     uin_try "NetworkManager would not manage the USB device." nmcli device set "$USB_NET_IF" managed yes || return 1
   fi
   uin_put_line "nm-connection $USB_NET_NMCON"
-  uin_try "NetworkManager would not take the connection." nmcli connection add type ethernet ifname "$USB_NET_IF" con-name "$USB_NET_NMCON" save no autoconnect no ipv4.method auto ipv4.route-metric 900 ipv4.ignore-auto-dns yes ipv4.may-fail yes ipv4.dhcp-timeout 20 ipv6.method disabled || return 1
+  uin_try "NetworkManager would not take the connection." nmcli connection add type ethernet ifname "$USB_NET_IF" con-name "$USB_NET_NMCON" save no autoconnect no ipv4.method auto ipv4.route-metric 900 ipv4.dns-priority 200 ipv4.may-fail yes ipv4.dhcp-timeout 20 ipv6.method disabled || return 1
   if ! uin_timed nmcli connection up "$USB_NET_NMCON" ifname "$USB_NET_IF" >/dev/null 2>&1; then
     uin_fail "NetworkManager refused the connection."
     return 1
@@ -288,6 +296,7 @@ uin_nm_start() {
   else
     USB_NET_WHY="Connected. An address on the internet answered through the computer. The handheld uses this connection."
   fi
+  uin_names
   return 0
 }
 
@@ -369,6 +378,7 @@ uin_recheck() {
   if as_root grep -q '^nm-connection ' "$USB_NET_STATE" 2>/dev/null; then USB_NET_NM=1; else USB_NET_NM=0; fi
   if uin_probe "$USB_NET_GW"; then
     USB_NET_WHY="Connected. An address on the internet answered through the computer. Nothing is saved. A restart leaves nothing."
+    uin_names
     return 0
   fi
   uin_fail "The internet did not answer through the computer. Tried $USB_NET_TESTS."

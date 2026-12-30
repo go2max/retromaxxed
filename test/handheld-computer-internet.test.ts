@@ -155,6 +155,7 @@ beforeEach(() => {
   symlinkSync(existsSync('/usr/bin/rm') ? '/usr/bin/rm' : '/bin/rm', join(bin, 'rm'))
   fake('ip', FAKE_IP)
   fake('ping', FAKE_PING)
+  fake('getent', '#!/bin/sh\n[ -z "$FAKE_NO_NAMES" ] || exit 2\necho 192.0.2.7 github.com\n')
   fake('modprobe', FAKE_MODPROBE)
   fake('rmmod', FAKE_RMMOD)
   fake('modinfo', FAKE_MODINFO)
@@ -498,7 +499,7 @@ esac
 exit 2
 `
 
-const NM_ADD = 'nmcli connection add type ethernet ifname usb0 con-name rk3326-studio-usb save no autoconnect no ipv4.method auto ipv4.route-metric 900 ipv4.ignore-auto-dns yes ipv4.may-fail yes ipv4.dhcp-timeout 20 ipv6.method disabled'
+const NM_ADD = 'nmcli connection add type ethernet ifname usb0 con-name rk3326-studio-usb save no autoconnect no ipv4.method auto ipv4.route-metric 900 ipv4.dns-priority 200 ipv4.may-fail yes ipv4.dhcp-timeout 20 ipv6.method disabled'
 
 d('use the computer\'s internet: with NetworkManager', () => {
   beforeEach(() => {
@@ -525,6 +526,17 @@ d('use the computer\'s internet: with NetworkManager', () => {
     const at = (x: string): number => lines.indexOf(x)
     expect(at('nmcli device set usb0 managed no')).toBeGreaterThan(at('nmcli connection delete rk3326-studio-usb'))
     expect(at('nmcli device set usb0 managed no')).toBeLessThan(at(`rmdir ${gadgetDir()}`))
+  })
+
+  it('uses the name service of the computer', () => {
+    expect(run(['start', 'ecm'])[1]).not.toContain('could not be looked up')
+    expect(logLines().join('\n')).not.toContain('ignore-auto-dns')
+  })
+
+  it('says so when names cannot be looked up', () => {
+    const out = run(['start', 'ecm'], { FAKE_NO_NAMES: '1' })
+    expect(out.join(' | ')).toContain('RC=0')
+    expect(out[1]).toContain('Names such as github.com could not be looked up')
   })
 
   it('leaves a managed device alone', () => {
