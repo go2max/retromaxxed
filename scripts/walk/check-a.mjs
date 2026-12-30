@@ -149,8 +149,60 @@ async function pressBios(page) {
   return `pressed: healthy card says "${healthy.slice(healthy.indexOf('No problems'), healthy.indexOf('No problems') + 60) || healthy.slice(0, 160)}"; a made-up tos.img on the top of the games folder: ${faulty.slice(faulty.indexOf('tos.img') - 80, faulty.indexOf('tos.img') + 160)}; after removal it says: ${shownAfter.slice(0, 120)}`
 }
 
-const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios }
-const THESE = ['bios-check']
+/** Presses "Check arcade games": pick a made-up list, check a made-up set, then break it, and check again. */
+async function pressArcade(page, app) {
+  const card = sampleCard()
+  const dir = join(card, 'EASYROMS', 'Arcade')
+  mkdirSync(dir, { recursive: true })
+  const { execFileSync } = await import('node:child_process')
+  const { crc32 } = await import('node:zlib')
+  const work = join(outDir, 'arcade')
+  mkdirSync(work, { recursive: true })
+  const roms = { 't1.bin': 'walk-one\n', 't2.bin': 'walk-two\n' }
+  const crc = (t) => (crc32(Buffer.from(t)) >>> 0).toString(16).padStart(8, '0')
+  const list = join(work, 'walk-list.xml')
+  writeFileSync(list, `<?xml version="1.0"?>\n<datafile>\n<header><name>Walk list</name><version>1</version></header>\n<game name="walkset"><description>Walk set</description>\n<rom name="t1.bin" size="${roms['t1.bin'].length}" crc="${crc(roms['t1.bin'])}"/>\n<rom name="t2.bin" size="${roms['t2.bin'].length}" crc="${crc(roms['t2.bin'])}"/>\n</game>\n</datafile>\n`)
+  const zipPath = join(dir, 'walkset.zip')
+  const makeZip = (names) => {
+    rmSync(zipPath, { force: true })
+    const src = join(work, 'src')
+    rmSync(src, { recursive: true, force: true })
+    mkdirSync(src)
+    for (const n of names) writeFileSync(join(src, n), roms[n])
+    execFileSync('zip', ['-q', '-j', zipPath, ...names.map((n) => join(src, n))])
+  }
+  makeZip(['t1.bin', 't2.bin'])
+  const cardBefore = tree(card).join('\n')
+  // The wrong way: a file that is not a game list is refused, with a plain reason.
+  const notList = join(work, 'not-a-list.txt')
+  writeFileSync(notList, 'hello, this is a note\n')
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }) }, notList)
+  await page.getByRole('button', { name: 'Choose a list' }).click()
+  await page.getByText(/doesn.t look like a game list|couldn.t be read|isn.t a file/).first().waitFor({ timeout: 8000 })
+  const refused = (await screenText(page)).match(/doesn.t look like a game list|couldn.t be read|isn.t a file/)?.[0]
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }) }, list)
+  await page.getByRole('button', { name: 'Choose a list' }).click()
+  await page.getByRole('button', { name: 'Choose another list' }).waitFor({ timeout: 8000 })
+  await page.getByRole('button', { name: 'Check the sets' }).click()
+  await page.getByText('walkset', { exact: false }).first().waitFor({ timeout: 20000 })
+  const healthy = (await screenText(page)).replace(/^.*?Checked against/, 'Checked against')
+  const healthySection = healthy.includes('Complete for this list') && !healthy.includes('Needs another file')
+  if (!healthySection) throw new Error('a complete set is not shown as complete: ' + healthy.slice(0, 260))
+  if (tree(card).join('\n') !== cardBefore) throw new Error('checking the sets changed the card')
+  // Break it: the second file is gone from the zip.
+  makeZip(['t1.bin'])
+  await page.getByRole('button', { name: 'Check the sets' }).click()
+  await page.waitForTimeout(800)
+  await page.getByText('Needs another file').first().waitFor({ timeout: 20000 })
+  const faulty = await screenText(page)
+  rmSync(join(work, 'src'), { recursive: true, force: true })
+  rmSync(zipPath, { force: true })
+  rmSync(dir, { recursive: true, force: true })
+  return `pressed: a note picked as a list says "${refused}"; a complete set is shown as "Complete for this list"; with t2.bin gone the set is under "Needs another file"; the card was unchanged by checking; screen: ${faulty.slice(faulty.indexOf('Needs another file'), faulty.indexOf('Needs another file') + 140)}`
+}
+
+const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade }
+const THESE = ['arcade-sets']
 
 const results = []
 let faults = 0
