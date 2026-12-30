@@ -530,7 +530,7 @@ function Welcome({
   const focused = guided
   return (
     <section className="welcome">
-      <div hidden={focused}>
+      <div className="welcome-intro" hidden={focused}>
         <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
         <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
         {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
@@ -540,7 +540,7 @@ function Welcome({
           Try a sample card
         </button>
         {/* Copies made over Wi-Fi need no card: the list and Save a copy work from here. */}
-        <WifiCopies run={(action, args) => window.studio.runTool('', 'wifi-copies', action, args)} />
+        <WifiCopies hideWhenEmpty run={(action, args) => window.studio.runTool('', 'wifi-copies', action, args)} />
       </div>
       {/* Not rendered (not just hidden) while the guided steps are open: the class on it would show it anyway. */}
       <SetUp

@@ -176,6 +176,8 @@ main {
   text-align: left;
 }
 .welcome .callout { max-width: 100%; }
+/* The first part is one box, so that it can be hidden as a whole. It keeps the same spacing inside. */
+.welcome-intro:not([hidden]) { display: grid; gap: 1rem; justify-items: start; }
 
 /* After eject: top-aligned in the same column as the card view */
 .ejected { width: 100%; max-width: 680px; }
