@@ -346,7 +346,7 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
 
       {plan && (
         <section className="importer-step" aria-label="Games to add">
-          <h3>{dropMode ? 'Add these games' : 'Preview'}</h3>
+          {(plan.readyCount > 0 || openQuestions === 0) && <h3>{dropMode ? 'Add these games' : 'Preview'}</h3>}
           {plan.blocked && <p className="warning">{plan.blocked}</p>}
           {totals.length > 0 && (
             <ul className="importer-totals">

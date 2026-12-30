@@ -18,6 +18,11 @@ A "Drop games here" box at the top of the Games tab, with a "Choose files" butto
 - The first preview is recorded the way the plan action records it. Before, Copy after a fresh choose was refused, because the signatures had different shapes.
 - A drop row stops the page's drop handler, so a picture drop and a games drop never both run.
 
+## Undo, drops and the kept question
+- Undo runs inside the card's busy flag (context.change) and is recorded in History by the History undo (undoAndRecord). It takes back only the newest change of the card that is still done. Anything else gets one plain sentence.
+- A drop adds to a plan only when that plan is on the screen: the window sends its planId. Leaving the tool or Drop more starts fresh.
+- After a copy, files that still need a console stay as a plan of their own; the end says "One file still needs a console." and Undo says what it takes back.
+
 ## Open questions do not block
 Copy adds the ready games at once; a file with an open question stays listed under the one button, and is added after it is answered.
 
@@ -25,7 +30,9 @@ Copy adds the ready games at once; a file with an open question stays listed und
 - Only .zip is listed for its contents. 7z is not listed (its reader needs the 7-Zip helper), so 7z files are questions.
 - Discs: only a PlayStation boot name decides, and only when the console takes that file type (psx does not take .bin, so a lone .bin stays a question). CHD and CUE are not read for their contents.
 - A drop during a copy waits only on the Add games screen; from another tab the copy's screen may be gone and the drop starts a new plan.
-- The end state has Undo and Drop more; the disc path has no end-to-end test (only the rule and the planner).
+- The disc path has no end-to-end test (only the rule and the planner).
+- test/game-importer-tool.test.ts "file that fails in a copy" is timing-sensitive (a background write during the copy); it passed on rerun, not changed here.
+- The handheld line after a copy is from main; it stays under the buttons.
 
 ## Tested
 - `test/games-drop.test.ts`: drop check (bad input, too many, `..`, card path with slashes and case), walk with fake computer (left-out counts, depth, file limit, read errors), console by folder name, one question per type, the person's choice wins. A mutated card check fails the test.
@@ -35,6 +42,7 @@ Copy adds the ready games at once; a file with an open question stays listed und
 
 ## If this breaks, look at
 - A drop does nothing: `dropGames` in `src/preload/index.ts` (the path list) and `onDrop` in `Games.tsx`.
+- Undo says "already taken back" or "Something else was changed": `undo` in `src/main/tools/game-importer.ts`.
 - Zip or disc goes to the wrong place (it should be a question): `contentsOf` in `game-importer.ts`, `game-contents.ts`.
 - A folder's games go to the wrong console: `consoleForFolderName` and the `folder-name` branch in `planImport`.
 - Copy says "Preview again": `choose` in `game-importer.ts` must record the same signature as `planAction`.
