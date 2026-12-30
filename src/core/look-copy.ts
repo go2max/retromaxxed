@@ -20,6 +20,8 @@ export interface LookCopyOptions {
    * everywhere else, so the normal fill's rule (tools are left out) is kept.
    */
   includeTools: boolean
+  /** A copy the person had (no record beside it): read as it is, nothing written beside it. See planFillFromCopy. */
+  ownCopy?: boolean
   signal?: AbortSignal
   onProgress?: NonNullable<RunOptions['onProgress']>
 }
@@ -32,7 +34,7 @@ export type LookCopyResult =
   | { status: 'failed'; reason: string; names: string[] }
 
 export async function copyLookFromCopy(copyFile: string, targetRoot: string, options: LookCopyOptions): Promise<LookCopyResult> {
-  const plan = await planFillFromCopy(copyFile, targetRoot, { look: true })
+  const plan = await planFillFromCopy(copyFile, targetRoot, { look: true, ownCopy: options.ownCopy === true })
   try {
     if (plan.refusal) return { status: 'refused', reason: plan.refusal }
     const selected = plan.sections.map((s) => s.key).filter((key) => key !== 'tools' || options.includeTools)

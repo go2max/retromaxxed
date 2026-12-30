@@ -25,6 +25,14 @@
         "text": "First the app copies your old card into one file, checks the copy, and says where the copy goes and how much room it needs. If there is not enough room, it says how much is missing before it copies anything. You can choose another place on the page."
       },
       {
+        "type": "p",
+        "text": "If you already have a whole copy of the old card (an .img file, for example made with dd), choose Use a copy I already have and pick the file. The app only reads it, never writes to it."
+      },
+      {
+        "type": "p",
+        "text": "Before it counts, the file is checked: a plain file, readable, whole sectors, a complete partition table, and a handheld's system. A packed copy (.xz, .gz, .zip) must be unpacked first. The app cannot tell whether a copy you already have was checked against its card, and it says so."
+      },
+      {
         "type": "list",
         "items": [
           "System card: put in the first new card, type ERASE once, and press Write this card. The app writes the system, reads everything back and ejects the card. About 5 minutes.",

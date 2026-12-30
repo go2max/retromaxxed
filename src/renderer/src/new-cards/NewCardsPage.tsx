@@ -387,6 +387,14 @@ export function NewCardsPage({
               </button>
             </>
           )}
+          {page.extraSide && (
+            <>
+              {' '}
+              <button className="link" disabled={busy} onClick={() => void send({ type: 'choose-copy' })}>
+                {page.extraSide.label}
+              </button>
+            </>
+          )}
         </p>
       )}
 

@@ -90,7 +90,12 @@ describe('new cards: the old card', () => {
     expect(s.phase).toBe('waiting-for-card')
     expect(pageFor(s).button?.id).toBe('copy')
     expect(pageFor(s).button?.enabled).toBe(false)
-    expect(pageFor(s).side?.id).toBe('use-copy')
+    // No copy this page made before: the route is the file dialog ("Use a copy I already have").
+    expect(pageFor(s).side?.id).toBe('choose-copy')
+    expect(pageFor(s).extraSide ?? null).toBeNull()
+    // A copy this page made before comes first; any other copy is chosen with the dialog.
+    expect(pageFor(s, '2026-12-29').side).toEqual({ id: 'use-copy', label: 'Use the copy from 2026-12-29' })
+    expect(pageFor(s, '2026-12-29').extraSide).toEqual({ id: 'choose-copy', label: 'Choose another copy' })
   })
 
   it('an existing copy with a good record completes the first step', () => {

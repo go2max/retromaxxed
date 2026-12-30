@@ -492,6 +492,8 @@ const STUDIO_HANDHELD = 'rk3326-studio'
 export interface PlanFromCopyOptions {
   /** Plan the look only (LOOK_TOP and LOOK_STUDIO_FILES). The normal fill of games does not use it. */
   look?: boolean
+  /** A copy the person had (issue #365): no record is required beside it, and no list file is written beside it. */
+  ownCopy?: boolean
 }
 
 export async function planFillFromCopy(copyFile: string, targetRoot: string, options: PlanFromCopyOptions = {}): Promise<FillPlan> {
@@ -515,8 +517,11 @@ export async function planFillFromCopy(copyFile: string, targetRoot: string, opt
     if (!isAbsolute(targetRoot)) return refuse('The new card could not be found.')
     if (!isAbsolute(copyFile)) return refuse('Choose the copy file again.')
     if (!(await realpath(targetRoot).catch(() => null))) return refuse("The card's games folder couldn't be opened.")
-    const record = await checkCopyRecord(copyFile)
-    if (!record.ok) return refuse(record.reason)
+    // A copy the person had has no record beside it, and nothing may be written beside it (issue #365): it is read as it is.
+    if (!options.ownCopy) {
+      const record = await checkCopyRecord(copyFile)
+      if (!record.ok) return refuse(record.reason)
+    }
     const look = options.look === true
     const opened = await openGamesPartition(copyFile, (names) => names.some(isSectionName) || (look && names.some((n) => LOOK_TOP.has(lower(n)))))
     if ('refusal' in opened) return refuse(opened.refusal)
@@ -525,7 +530,7 @@ export async function planFillFromCopy(copyFile: string, targetRoot: string, opt
     return {
       ...plan,
       closeSource: () => opened.close(),
-      listFile: `${copyFile}.list.jsonl`,
+      listFile: options.ownCopy ? undefined : `${copyFile}.list.jsonl`,
       damagedEntries: (walk.damaged ?? []).map((d) => ({ kind: 'damaged' as const, path: d.rel, reason: d.reason }))
     }
   } catch {

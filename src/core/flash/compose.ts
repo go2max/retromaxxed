@@ -66,6 +66,11 @@ export interface ComposedFields {
   exfatSerial: number
   /** false when the user skipped the read-back. */
   verify: boolean
+  /**
+   * The copy is one the person already had (issue #365): it has no record next to it, so there are no gaps to read, and
+   * its source card has no drive id (sizes and partitions only). Written as false for a copy the app made itself.
+   */
+  ownCopy: boolean
   token: string
 }
 
@@ -78,7 +83,7 @@ export interface ComposedJob extends ComposedFields {
 const FIELD_KEYS = [
   'targetId', 'targetName', 'expectedSize', 'partitions', 'sourceCard', 'minCardBytes', 'copyPath', 'copySize',
   'systemBytes', 'systemSha256', 'headSha256', 'diskSignature', 'gamesStartSector', 'gamesSectorCount',
-  'exfatLabel', 'exfatSerial', 'verify', 'token'
+  'exfatLabel', 'exfatSerial', 'verify', 'ownCopy', 'token'
 ] as const
 
 export function composedDigest(fields: ComposedFields): string {
@@ -104,7 +109,10 @@ export function validateComposedJob(raw: unknown, platform: NodeJS.Platform): Co
 
   const source = raw.sourceCard
   if (!isRecord(source) || Object.keys(source).sort().join(',') !== 'id,partitions,size') return { ok: false, reason: 'bad source card' }
-  if (typeof source.id !== 'string' || !isValidDriveId(source.id, platform)) return { ok: false, reason: 'bad source card id' }
+  // A copy the person had has no drive to name: its source id is empty. Any other copy names a real drive id.
+  if (raw.ownCopy !== true && raw.ownCopy !== false) return { ok: false, reason: 'bad own-copy flag' }
+  const sourceIdOk = raw.ownCopy === true ? source.id === '' : typeof source.id === 'string' && isValidDriveId(source.id, platform)
+  if (!sourceIdOk) return { ok: false, reason: 'bad source card id' }
   if (!safeInt(source.size, 1, MAX_CARD_BYTES) || !validPartitions(source.partitions)) return { ok: false, reason: 'bad source card' }
 
   if (typeof raw.copyPath !== 'string' || !isSafePath(raw.copyPath, process.platform)) return { ok: false, reason: 'bad copy path' }
@@ -201,12 +209,13 @@ export interface Composition {
  * when anything differs from what the job says. Used by the helper, and by the app before it writes the job.
  */
 export async function composeFor(
-  fields: Pick<ComposedFields, 'expectedSize' | 'systemBytes' | 'headSha256' | 'diskSignature' | 'gamesStartSector' | 'gamesSectorCount' | 'exfatLabel' | 'exfatSerial' | 'copySize' | 'copyPath'>,
+  fields: Pick<ComposedFields, 'expectedSize' | 'systemBytes' | 'headSha256' | 'diskSignature' | 'gamesStartSector' | 'gamesSectorCount' | 'exfatLabel' | 'exfatSerial' | 'copySize' | 'copyPath' | 'ownCopy'>,
   copy: ByteSource,
   readText?: (path: string) => Promise<string>
 ): Promise<Composition> {
   // The system part must be free of gaps: a copy with a zero-filled bad spot there is not a system card.
-  const gaps = await readCopyGaps(fields.copyPath, readText)
+  // A copy the person had has no record, so no gap list exists for it: the system part is read whole by the hash check.
+  const gaps = fields.ownCopy ? [] : await readCopyGaps(fields.copyPath, readText)
   if (gaps.some((g) => g.offset < fields.systemBytes)) {
     throw new ComposeError('gap-in-system', 'The copy has unreadable bytes in the system part. It cannot make a system card.')
   }
@@ -276,6 +285,8 @@ export interface PrepareInput {
   sourceCard: SourceCard
   minCardBytes: number
   verify: boolean
+  /** True for a copy the person had (no record beside it). See ComposedFields.ownCopy. */
+  ownCopy?: boolean
   label?: string
   /** Given in tests. Random otherwise. */
   serial?: number
@@ -296,7 +307,7 @@ export async function prepareComposedFields(input: PrepareInput): Promise<Compos
   } finally {
     await opened.close()
   }
-  if ((await readCopyGaps(input.copyPath)).some((g) => g.offset < table.systemBytes)) {
+  if ((input.ownCopy !== true ? await readCopyGaps(input.copyPath) : []).some((g) => g.offset < table.systemBytes)) {
     throw new ComposeError('gap-in-system', 'The copy has unreadable bytes in the system part. It cannot make a system card.')
   }
   const plan = planTarget(table, input.expectedSize)
@@ -328,6 +339,7 @@ export async function prepareComposedFields(input: PrepareInput): Promise<Compos
     gamesSectorCount: plan.gamesSectorCount,
     exfatLabel: input.label ?? DEFAULT_LABEL,
     exfatSerial: serial,
+    ownCopy: input.ownCopy === true,
     verify: input.verify,
     token: input.token ?? newToken()
   }
