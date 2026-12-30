@@ -5,7 +5,8 @@
 export const FACTS_FILE = 'facts-for-project.txt'
 /** More than this is not our file. The handheld writes a few kilobytes. */
 export const MAX_FACTS_BYTES = 64 * 1024
-const FIRST_LINE = 'RK3326 Studio facts for the project'
+// The first line the handheld writes. A file from 0.1.0 starts with the name before 1.0.0, and is ours too.
+const FIRST_LINES = ['RetroMaxxed facts for the project', 'RK3326 Studio facts for the project'].map((line) => line + '\n')
 const MAX_LINE_CHARS = 200
 const LEFT_OUT = /^Lines left out to keep private things out: (\d+)$/
 
@@ -20,7 +21,7 @@ export type FactsView =
  */
 export function factsView(text: string | null): FactsView {
   if (text === null) return { kind: 'not-made' }
-  if (text.length === 0 || !text.startsWith(FIRST_LINE + '\n')) return { kind: 'unreadable' }
+  if (text.length === 0 || !FIRST_LINES.some((first) => text.startsWith(first))) return { kind: 'unreadable' }
   // Tab and line feed are the only control characters allowed. Carriage returns and anything else mean "not ours".
   if (/[\u0000-\u0008\u000b-\u001f\u007f\r]/.test(text)) return { kind: 'unreadable' }
   const lines = text.replace(/\n$/, '').split('\n')

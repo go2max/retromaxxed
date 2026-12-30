@@ -1,5 +1,5 @@
 #!/bin/bash
-# RK3326 Studio: rk3326-studio-boot
+# RetroMaxxed: rk3326-studio-boot
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
@@ -247,7 +247,7 @@ is_system_file() {
     "$FS/etc/systemd/system/rk3326-studio-volume.service"|\
     "$FS/home/ark/.emulationstation/scripts/game-start/rk3326-studio.sh"|\
     "$FS/home/ark/.emulationstation/scripts/game-end/rk3326-studio.sh"|\
-    "$FS"/roms/tools/"RK3326 Studio "*.sh|"$FS"/roms2/tools/"RK3326 Studio "*.sh) ;;
+    "$FS"/roms/tools/"RetroMaxxed "*.sh|"$FS"/roms2/tools/"RetroMaxxed "*.sh|"$FS"/roms/tools/"RK3326 Studio "*.sh|"$FS"/roms2/tools/"RK3326 Studio "*.sh) ;;
     *) return 1 ;;
   esac
   case "$1" in *..*) return 1 ;; esac
@@ -2155,7 +2155,7 @@ write_effect_list() {
   done
   tmp="$EFFECT_LIST.rk3326-tmp"
   {
-    printf '%s\n' "# RK3326 Studio: screen effects found on this handheld at this start. Names only, written by the handheld."
+    printf '%s\n' "# RetroMaxxed: screen effects found on this handheld at this start. Names only, written by the handheld."
     printf '%s\n' "format=1" "folders=${n:-0}"
     for rel in "${!seen[@]}"; do
       p=${pass[$rel]}; k=9999
@@ -2851,7 +2851,7 @@ SSH_ETC="$FS/etc/ssh"
 SSH_MAIN="$SSH_ETC/sshd_config"
 SSH_DROPIN="$SSH_ETC/sshd_config.d/90-rk3326-studio.conf"
 SSH_TAG="rk3326-studio"
-SSH_HEADER="# Written by RK3326 Studio for the desktop app. Removed when SSH is turned off."
+SSH_HEADER="# Written by RetroMaxxed for the desktop app. Removed when SSH is turned off."
 SSH_RESTART_AFTER=0
 SSH_PORT_USED=22
 # A system with no Include line (original ArkOS, OpenSSH 8.0) gets our own copy of the service for this start, in our

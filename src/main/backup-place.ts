@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { APP_FOLDER, OLD_APP_FOLDER, pickFolderName } from '../core/settings-place'
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
@@ -65,8 +67,10 @@ let lastMoved: { from: string; to: string; copied: CopyEntry[] } | null = null
 let claimBusy: () => boolean = () => false
 let releaseBusy: () => void = () => {}
 
+/** Documents, then the app's folder, then Backups. An older folder named RK3326 Studio stays in use when it is there. */
 export function defaultBackupFolder(): string {
-  return join(app.getPath('documents'), 'RK3326 Studio', 'Backups')
+  const documents = app.getPath('documents')
+  return join(documents, pickFolderName(OLD_APP_FOLDER, APP_FOLDER, existsSync, documents), 'Backups')
 }
 
 function settingsPath(): string {

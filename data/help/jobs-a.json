@@ -7,10 +7,10 @@
     "short": "Copy the whole card to your computer first. That copy is your way back if a change goes wrong.",
     "body": [
       { "type": "p", "text": "1. Turn off the handheld, take the card out, and put it in your computer with a card reader." },
-      { "type": "p", "text": "2. Open RK3326 Studio and open the Backup tab." },
+      { "type": "p", "text": "2. Open RetroMaxxed and open the Backup tab." },
       { "type": "p", "text": "3. Read What will be copied." },
       { "type": "p", "text": "4. Press Back up now, and wait until the app says it has finished and checked the copy." },
-      { "type": "p", "text": "The copy goes to Documents, then RK3326 Studio, then Backups, unless you chose another place under Where backups are kept. Games are not in this backup." }
+      { "type": "p", "text": "The copy goes to Documents, then RetroMaxxed, then Backups, unless you chose another place under Where backups are kept. If you made backups with RK3326 Studio before, that folder is still used. Games are not in this backup." }
     ],
     "where": "backup",
     "links": ["backup-first", "backup-folder", "bring-over-games"],
@@ -44,7 +44,7 @@
     "short": "Read the card with a card reader. The app says whether the hardware files are for an RK3326 or a PX30. It changes nothing.",
     "body": [
       { "type": "p", "text": "1. Put the card in your computer with a card reader." },
-      { "type": "p", "text": "2. Open RK3326 Studio and open the Tools tab." },
+      { "type": "p", "text": "2. Open RetroMaxxed and open the Tools tab." },
       { "type": "p", "text": "3. Press Check a new handheld's card." },
       { "type": "p", "text": "4. Read the answer. If it says it cannot tell the board, no hardware file is offered. That is not a pass." }
     ],
@@ -60,7 +60,7 @@
     "also": ["card errors", "card is broken", "check the card", "disk errors", "chkdsk"],
     "short": "Run Check the card for errors. It only reads the card and reports errors on its FAT32 or exFAT parts.",
     "body": [
-      { "type": "p", "text": "1. Put the card in your computer and open RK3326 Studio." },
+      { "type": "p", "text": "1. Put the card in your computer and open RetroMaxxed." },
       { "type": "p", "text": "2. Open the Tools tab, then Check the card for errors, in the Check and repair group." },
       { "type": "p", "text": "3. Read the result. Check the card is still in before you start." }
     ],
@@ -381,7 +381,7 @@
       { "type": "p", "text": "1. Open the Handheld tab with the card in." },
       { "type": "p", "text": "2. In the Handheld app section, press Add it to this card." },
       { "type": "p", "text": "3. Choose Yes, add it, or See it on GitHub to read the code first, or Not now." },
-      { "type": "p", "text": "4. Put the card in the handheld, open Options, then Tools, and choose RK3326 Studio. The first time, say yes to install it." },
+      { "type": "p", "text": "4. Put the card in the handheld, open Options, then Tools, and choose RetroMaxxed. The first time, say yes to install it." },
       { "type": "p", "text": "Not tried on a real handheld yet." }
     ],
     "where": "handheld",

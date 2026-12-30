@@ -37,9 +37,27 @@ import type { ConsoleSummary, Drive } from './types'
 
 /** The version of the helper and of the scripts it installs. The scripts carry the same number on their "Version" line. */
 export const HELPER_VERSION = '0.3.0'
-export const HELPER_FILE = 'RK3326 Studio.sh'
-const MARKER = 'RK3326 Studio'
+export const HELPER_FILE = 'RetroMaxxed.sh'
+const MARKER = 'RetroMaxxed'
+/** The entry and marker before 1.0.0. A card written by 0.1.0 still has them, so both count as ours. */
+export const LEGACY_HELPER_FILE = 'RK3326 Studio.sh'
+const LEGACY_MARKER = 'RK3326 Studio'
 const TOOLS = 'tools'
+
+/** True when a tool file is the handheld app's own (the current name or the name from before 1.0.0). */
+export function isOurHelper(text: string): boolean {
+  return text.includes(MARKER) || text.includes(LEGACY_MARKER)
+}
+
+/**
+ * Reads the handheld app's entry in the tools folder: the current file, or the one a 0.1.0 card has when the current one
+ * is not there. A file that is there but not ours is returned as it is, never replaced by the other name.
+ */
+async function readHelperFile(toolsDir: string): Promise<Read> {
+  const current = await readFileSafely(join(toolsDir, HELPER_FILE), MAX_HELPER_BYTES)
+  if (current.kind !== 'missing') return current
+  return readFileSafely(join(toolsDir, LEGACY_HELPER_FILE), MAX_HELPER_BYTES)
+}
 export const FOLDER = 'rk3326-studio'
 const SETTINGS = 'settings.conf'
 const STATUS = 'helper.json'
@@ -59,7 +77,7 @@ const ZONE_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_+/-]{0,79}$/
 /** The helper's own state folder on the card, and the file that keeps the last time seen at the end of a game. */
 const STATE_FOLDER = 'state'
 const CLOCK_SEEN = 'clock-seen.txt'
-const SETTINGS_NOTE = '# RK3326 Studio settings. Read at every start. Plain key=value lines; nothing here is run.'
+const SETTINGS_NOTE = '# RetroMaxxed settings. Read at every start. Plain key=value lines; nothing here is run.'
 
 export const DEFAULT_SETTINGS: HandheldSettings = {
   startupVolume: null,
@@ -575,9 +593,9 @@ export async function readHandheld(drive: Drive, options: { refreshThemes: boole
       notes.push('The settings file is too big to be ours, so the handheld app does nothing with it. Saving settings will replace it.')
     }
 
-    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    const tool = await readHelperFile(join(card.root, TOOLS))
     let helper: HandheldStatus['helper'] = 'not-installed'
-    if (tool.kind === 'file' && tool.text.includes(MARKER)) {
+    if (tool.kind === 'file' && isOurHelper(tool.text)) {
       const toolVersion = /^# Version: (\S+)/m.exec(tool.text)?.[1] ?? null
       const statusVersion = await readStatusVersion(studio)
       if (toolVersion !== HELPER_VERSION) helper = 'outdated'
@@ -592,10 +610,10 @@ export async function readHandheld(drive: Drive, options: { refreshThemes: boole
     const themes: ThemeBackgrounds[] = scans.map((scan) => ({ theme: scan.theme, places: scan.places.length }))
     for (const scan of scans) notes.push(themeNote(scan))
 
-    if (helper === 'not-installed') notes.push('The RK3326 Studio entry is not on the card yet. Use the desktop app to add it.')
+    if (helper === 'not-installed') notes.push('The RetroMaxxed entry is not on the card yet. Use the desktop app to add it.')
     if (helper === 'outdated') notes.push('The handheld app on the card is older than the desktop app. Use the desktop app to update it.')
-    if (helper === 'waiting') notes.push('The handheld app is on the card. Open RK3326 Studio once from the Tools menu on the handheld.')
-    if (removeRequested) notes.push('Removal is waiting. Open RK3326 Studio from the Tools menu on the handheld.')
+    if (helper === 'waiting') notes.push('The handheld app is on the card. Open RetroMaxxed once from the Tools menu on the handheld.')
+    if (removeRequested) notes.push('Removal is waiting. Open RetroMaxxed from the Tools menu on the handheld.')
     if (settings.backgrounds !== 'off' && pictures.length === 0) notes.push('Backgrounds are on, but there are no pictures yet.')
 
     // The only write in here. A card that has just been opened is only looked at, so the caller can leave it out.
@@ -638,13 +656,13 @@ export async function readHandheldReport(drive: Drive): Promise<HandheldReport |
     const settingsFile = await readFileSafely(join(card.root, FOLDER, SETTINGS), MAX_SETTINGS_BYTES)
     if (settingsFile.kind !== 'file') return null
     const parsed = parseFull(settingsFile.text)
-    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    const tool = await readHelperFile(join(card.root, TOOLS))
     // The handheld writes its autosave reading into helper.json at each start (boot.sh, autosave_reading), only when
     // both RetroArch configs agree. A missing or unreadable reading is null: not known.
     const status = await readFileSafely(join(card.root, FOLDER, STATUS), MAX_STATUS_BYTES)
     const autosave = status.kind === 'file' ? autosaveOf(status.text) : null
     return {
-      helperOnCard: tool.kind === 'file' && tool.text.includes(MARKER),
+      helperOnCard: tool.kind === 'file' && isOurHelper(tool.text),
       setClock: parsed.settings.setClock,
       timeZone: parsed.settings.timeZone,
       savesOnClose: autosave === null ? null : autosave === 0,
@@ -792,7 +810,7 @@ export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = 
     const studio = join(root, FOLDER)
     await ensureFolder(tools)
     const existing = await readFileSafely(join(tools, HELPER_FILE), MAX_HELPER_BYTES)
-    if (existing.kind === 'file' && !existing.text.includes(MARKER)) throw new Unsafe()
+    if (existing.kind === 'file' && !isOurHelper(existing.text)) throw new Unsafe()
     await ensureFolder(studio)
     await ensureFolder(join(studio, BACKGROUNDS)).catch(() => {})
     if ((await kindOf(join(studio, SETTINGS))) === 'missing') {
@@ -816,6 +834,10 @@ export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = 
     const themeText = Buffer.from(themesConf(scans), 'utf8')
     if (themeText.length <= MAX_THEMES_CONF_BYTES) await writeFileSafely(studio, THEMES_CONF, themeText)
     await writeFileSafely(tools, HELPER_FILE, Buffer.from(buildHelper(), 'utf8'))
+    // A 0.1.0 entry (RK3326 Studio.sh) is replaced in this same step, so the Tools menu never shows two. It is removed
+    // only when it is ours; a file that isn't ours is left alone.
+    const legacy = await readFileSafely(join(tools, LEGACY_HELPER_FILE), MAX_HELPER_BYTES)
+    if (legacy.kind === 'file' && isOurHelper(legacy.text)) await removeFileIfThere(join(tools, LEGACY_HELPER_FILE))
   })
 }
 
@@ -825,8 +847,8 @@ export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = 
  */
 export async function requestRemoval(drive: Drive): Promise<HandheldOutcome> {
   return writeCard(drive, async (root) => {
-    const tool = await readFileSafely(join(root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
-    if (tool.kind !== 'file' || !tool.text.includes(MARKER)) return
+    const tool = await readHelperFile(join(root, TOOLS))
+    if (tool.kind !== 'file' || !isOurHelper(tool.text)) return
     const studio = join(root, FOLDER)
     await ensureFolder(studio)
     const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
@@ -1160,15 +1182,15 @@ export async function archiveCollectionList(drive: Drive, name: string, version:
 }
 
 /**
- * Whether this card holds the handheld app (tools/RK3326 Studio.sh). The handheld reads collections only from the
+ * Whether this card holds the handheld app (tools/RetroMaxxed.sh). The handheld reads collections only from the
  * system card, so a games-only card's lists show there only once the app is on the system card.
  */
 export async function helperOnCard(drive: Drive): Promise<boolean> {
   try {
     const card = await cardFor(drive)
     if (!card.ok) return false
-    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
-    return tool.kind === 'file' && tool.text.includes(MARKER)
+    const tool = await readHelperFile(join(card.root, TOOLS))
+    return tool.kind === 'file' && isOurHelper(tool.text)
   } catch {
     return false
   }
