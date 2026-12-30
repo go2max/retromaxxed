@@ -904,7 +904,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     })
     if (isFail(result)) return { status: 'failed' as const, reason: result.why === 'tool' ? ('tool' as const) : ('other' as const) }
     if (!result.ok) return result.reason === 'cancelled' ? { status: 'cancelled' as const } : { status: 'refused' as const, reason: result.reason }
-    return { status: 'checked' as const, view: await recordCheckedImage(practice, result, path) }
+    return recordCheckedImage(practice, result, path)
   }
 
   /** Keeps a checked image in the move state. Used by a chosen file and by a download alike. */

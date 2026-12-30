@@ -163,6 +163,13 @@ describe('step 3 (download and hash): wrong ids and values are refused', () => {
     expect((await callFromWindow('move:pick-image', SAMPLE))?.status).toBe('failed')
   })
 
+  it('the practice image hands back the card view itself, not a copy wrapped in another result', async () => {
+    const ok = await callFromWindow('move:practice-image', SAMPLE)
+    expect(ok?.status).toBe('checked')
+    expect(ok?.view?.copy).toBeDefined()
+    expect(ok?.view?.image).not.toBeNull()
+  })
+
   it('a typed hash that is not a hash, or not a string, is refused', async () => {
     await callFromWindow('move:practice-image', SAMPLE)
     const notHash = await call('move:hash-check', SAMPLE, '../../etc/passwd')

@@ -85,7 +85,8 @@ async function chunkedCopy(
   pulled: () => boolean
 ): Promise<{ result: 'done' | 'stopped' | 'pulled'; done: number }> {
   const src = await open(from, 'r')
-  const dst = await open(to, 'w')
+  // A card is written in place: 'w' would empty it before the first byte, so a stop there would change the card.
+  const dst = await open(to, stage === 'writing' ? 'r+' : 'w')
   try {
     const buffer = Buffer.alloc(CHUNK)
     let done = 0

@@ -4,7 +4,7 @@
  * on the handheld step; the times are there while a step is still to do.
  */
 import { describe, expect, it } from 'vitest'
-import { LABEL, NEW_CARD_STEPS, initialState, nextState, pageFor, type NewCardsState, type Phase } from '../src/core/new-cards'
+import { gamesTiming, LABEL, NEW_CARD_STEPS, initialState, nextState, pageFor, type NewCardsState, type Phase } from '../src/core/new-cards'
 
 const nextStateFor = (s: NewCardsState, e: Parameters<typeof nextState>[1]) => nextState(s, e, { minSystemBytes: 0, minGamesBytes: 0 })
 
@@ -139,5 +139,20 @@ describe('new cards: moving on from the last two steps', () => {
     expect(end.title).toBe('Your cards are ready')
     expect(end.lines.join(' ')).toMatch(/keep the old card/)
     expect(end.button?.label).toBe('Finish')
+  })
+})
+
+describe('new cards: the games time and the slot names', () => {
+  it('says a few seconds for a 12 MB practice card, and minutes from the real size of a big card', () => {
+    expect(gamesTiming(12 * 1024 * 1024)).toMatch(/^A few seconds/)
+    expect(gamesTiming(39e9)).toMatch(/^About 25 minutes for a 39 GB card/)
+    expect(gamesTiming(null)).toMatch(/depends on the size of the card/)
+  })
+
+  it('names each slot in words before its code', () => {
+    const s = { ...initialState(), step: 'into-handheld' as const, systemDone: true }
+    const slots = pageFor(s).slots
+    expect(slots[0]).toMatch(/^The first slot \(TF1\): the system card, ready\./)
+    expect(slots[1]).toMatch(/^The second slot \(TF2\): the games card, not made yet\./)
   })
 })

@@ -157,6 +157,8 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   const card = cards?.find((c) => c.id === picked) ?? null
   const practiced = view.practiceOk !== null && card !== null && view.practiceOk.cardId === card.id && view.practiceOk.imageSha256 === view.image?.sha256
   const cardSizeOk = card !== null && view.practiceOk?.cardSize === card.size
+  // Once this image is written, the erase form goes: a second press would erase the card again for nothing.
+  const writtenThisImage = view.written !== null && view.image !== null && view.written.imageSha256 === view.image.sha256
 
   // The box shows the choice at once; the main process keeps the setting, and the view is read back after it.
   const [allowed, setAllowed] = useState(view.allowCardWriting)
@@ -265,7 +267,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
       </ul>
       {autoPicked && picked !== null && <p className="muted small" role="status">Chosen for you: it is empty, and the only card here that can take the image. Pick another card to change it.</p>}
 
-      {card && !writing && (
+      {card && !writing && !writtenThisImage && (
         <section className="section">
           <h3>Practice run</h3>
           <p className="muted">The practice run checks every step against this card. It changes nothing.</p>
@@ -276,16 +278,20 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
           </p>
           {plan?.status === 'ready' && (
             <>
-              <ol className="problems">
-                {plan.steps.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ol>
               {plan.problems.map((p, i) => (
                 <p key={i} className="callout">
                   {p}
                 </p>
               ))}
+              <p>A real write would take these steps on this card.</p>
+              <details className="move-fold">
+                <summary>Details</summary>
+                <ol className="problems">
+                  {plan.steps.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ol>
+              </details>
               <p className="muted">Nothing was changed.</p>
             </>
           )}
@@ -295,7 +301,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
         </section>
       )}
 
-      {card && practiced && cardSizeOk && !writing && (
+      {card && practiced && cardSizeOk && !writing && !writtenThisImage && (
         <section className="section danger-zone" aria-labelledby="erase-title">
           <h3 id="erase-title" className="danger">
             Erase {card.name}?

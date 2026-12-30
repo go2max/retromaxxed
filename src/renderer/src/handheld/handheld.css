@@ -241,16 +241,17 @@
 /* Leave room on the right: four columns at 640 px would otherwise touch the edge of the card. */
 .effect-setting .shape-options { padding-right: 0.75rem; box-sizing: border-box; }
 
-/* Button layouts: the picture of the handheld's buttons. Plain outlines, text only, works with the keyboard. */
+/* Button layouts: the picture of the handheld's buttons, as on the handheld: cross on the left, A/B/X/Y on the right,
+   L and R above, Select and Start below. Plain outlines, text only, works with the keyboard. */
 .button-picture {
   display: grid;
-  grid-template-columns: repeat(4, minmax(3.5rem, 1fr));
+  grid-template-columns: repeat(7, minmax(3.5rem, 1fr));
   grid-template-areas:
-    "l2 l r r2"
-    "up left right down"
-    "y x b a"
-    "select . . start"
-    "l3 . . r3";
+    "l2 l l . r r r2"
+    ". up . . . x ."
+    "left . right . y . a"
+    ". down . . . b ."
+    "l3 select . . . start r3";
   gap: 0.5rem;
   max-width: 28rem;
   margin: 1.5rem 0;

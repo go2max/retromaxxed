@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CardReport } from '../../../core/types'
 import type { MoveView } from '../../../main/move-state'
 import { percent, STEP_TITLES, STEP_WORDS, stageText, type StepWord } from './text'
@@ -60,10 +60,22 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
   const [status, setStatus] = useState<'loading' | 'ready' | 'not-arkos' | 'gone' | 'error'>('loading')
   const [open, setOpen] = useState<number | null>(null)
   const [confirmOver, setConfirmOver] = useState(false)
+  // Keyboard: the question opens on "Keep going"; when it closes, focus goes back to the button that opened it.
+  const overOpener = useRef<HTMLButtonElement>(null)
+  const overKeep = useRef<HTMLButtonElement>(null)
+  const overWasOpen = useRef(false)
+  useEffect(() => {
+    if (confirmOver) overKeep.current?.focus()
+    else if (overWasOpen.current) overOpener.current?.focus()
+    overWasOpen.current = confirmOver
+  }, [confirmOver])
   const { progress, clear } = useProgress()
+  // A big card takes a while to look at: after 10 seconds the page says so and offers Stop, so it never waits for ever.
+  const [slow, setSlow] = useState(false)
 
   useEffect(() => {
     let alive = true
+    const slowTimer = window.setTimeout(() => alive && setSlow(true), 10_000)
     move
       .begin(driveId)
       .then((result) => {
@@ -77,8 +89,10 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
         }
       })
       .catch(() => alive && setStatus('error'))
+      .finally(() => window.clearTimeout(slowTimer))
     return () => {
       alive = false
+      window.clearTimeout(slowTimer)
     }
   }, [driveId])
 
@@ -121,6 +135,18 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
         <p className="muted" role="status">
           Looking at the card… the steps will show when this is done.
         </p>
+        {slow && (
+          <div className="move-slow">
+            <p className="callout" role="status">
+              Large cards take longer to look at. Looking only reads the card. You can wait, or stop here.
+            </p>
+            <p>
+              <button className="outline" onClick={onExit}>
+                Stop
+              </button>
+            </p>
+          </div>
+        )}
       </section>
     )
   }
@@ -197,7 +223,7 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
 
       <footer className="move-foot">
         {!confirmOver ? (
-          <button className="outline" onClick={() => setConfirmOver(true)}>
+          <button ref={overOpener} className="outline" onClick={() => setConfirmOver(true)}>
             Start over
           </button>
         ) : (
@@ -207,7 +233,7 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
               <button className="outline danger" onClick={() => void startOver()}>
                 Clear my progress
               </button>
-              <button className="link" onClick={() => setConfirmOver(false)}>
+              <button ref={overKeep} className="link" onClick={() => setConfirmOver(false)}>
                 Keep going
               </button>
             </p>

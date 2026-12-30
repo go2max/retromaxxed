@@ -6,6 +6,7 @@ import {
   copyOutcomeText,
   GAMES_CHOICE_SAME,
   GAMES_CHOICE_SAME_HELP,
+  gamesFitWords,
   GAMES_CHOICE_SEPARATE,
   GAMES_CHOICE_SEPARATE_HELP,
   GAMES_PICK_LINE,
@@ -58,7 +59,6 @@ export function StepStart(props: StepProps) {
     <div className="move-step-body">
       <ol className="problems">
         <li>
-          Eject the new card.{' '}
           <button className="outline" disabled={busy} onClick={() => void eject()}>
             Eject the new card
           </button>
@@ -217,11 +217,7 @@ export function StepGames(props: StepProps) {
         <section className="section">
           <h3>{GAMES_QUESTION}</h3>
           <p className="muted">{GAMES_QUESTION_HELP}</p>
-          {gamesPlan.cards === 'two' && (
-            <p className="muted">
-              {gamesPlan.reason} The suggested name for the games card is <strong>{gamesPlan.suggestedName}</strong>.
-            </p>
-          )}
+          <p className="muted">{gamesFitWords(gamesPlan)}</p>
         </section>
         <div className="move-options">
           <div className="move-option">
