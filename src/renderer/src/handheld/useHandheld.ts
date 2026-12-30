@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HandheldSettings, HandheldStatus, LastPlayedPlan } from '../../../core/handheld-types'
 import type { Busy, PictureOutcome } from '../../../preload/handheld-api'
 import { BUSY_TEXT, FAILED_TEXT, REMOVED_TEXT, SAVE_COPIES_REMOVE_TEXT, isBusy } from './text'
+import { AUTOSAVE_CHOICE, AUTOSAVE_DEFAULT, autosaveToInstall, type AutosaveValue } from '../../../core/autosave-offer'
 
 export type ReadState = { status: 'loading' } | { status: 'ready'; value: HandheldStatus } | { status: 'busy' } | { status: 'error' }
 
@@ -82,6 +83,9 @@ export function useHandheld(driveId: string) {
   /** Set after the save that came from "Yes, match it" went through. */
   const [matchSaved, setMatchSaved] = useState(false)
   const matchPending = useRef(false)
+  // "Write in-game saves to the card" for a new card (#383): the value offered with the install, and "Turn it on" from the Saves tab.
+  const [newAutosave, setNewAutosave] = useState<AutosaveValue>(AUTOSAVE_DEFAULT)
+  const [wantedAutosave, setWantedAutosave] = useState(false)
   const [picking, setPicking] = useState(false)
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [lastPlayed, setLastPlayed] = useState<Omit<LastPlayedView, 'open' | 'close' | 'toggle' | 'setAll' | 'clean' | 'putBack'>>({
@@ -195,6 +199,19 @@ export function useHandheld(driveId: string) {
     ensureLoaded()
   }, [ensureLoaded])
 
+  /** "Turn it on" from the Saves tab: sets the save setting on the draft, for the existing save to write (with its preview). */
+  const startAutosave = useCallback(() => {
+    setSaveNote(null)
+    setWantedAutosave(true)
+    ensureLoaded()
+  }, [ensureLoaded])
+
+  useEffect(() => {
+    if (!wantedAutosave || draftChoices === null) return
+    setWantedAutosave(false)
+    setDraftChoices((current) => (current ? { ...current, [AUTOSAVE_CHOICE]: AUTOSAVE_DEFAULT } : current))
+  }, [wantedAutosave, draftChoices])
+
   useEffect(() => {
     if (wanted === null || draft === null) return
     const { zone } = wanted
@@ -276,7 +293,9 @@ export function useHandheld(driveId: string) {
       setHelperBusy(kind)
       setHelperNote(null)
       try {
-        const outcome = kind === 'installing' ? await window.studio.installHelper(driveId) : await window.studio.requestHelperRemoval(driveId)
+        // The save setting goes with the install only for a card without the app, and only when the card has no choice of its own.
+        const offer = read.status === 'ready' && read.value.helper === 'not-installed' ? autosaveToInstall(read.value.choices, newAutosave) : null
+        const outcome = kind === 'installing' ? await window.studio.installHelper(driveId, offer) : await window.studio.requestHelperRemoval(driveId)
         if (!mounted.current) return
         if (outcome === null) setHelperNote({ tone: 'warn', text: REMOVED_TEXT })
         else if (isBusy(outcome)) setHelperNote({ tone: 'warn', text: BUSY_TEXT })
@@ -300,7 +319,7 @@ export function useHandheld(driveId: string) {
         if (mounted.current) setHelperBusy(null)
       }
     },
-    [driveId, helperBusy, reload]
+    [driveId, helperBusy, read, newAutosave, reload]
   )
 
   const addPicture = useCallback(async () => {
@@ -447,6 +466,11 @@ export function useHandheld(driveId: string) {
     helperNote,
     toolName,
     installHelper: () => void runHelper('installing'),
+    // The save setting shown with the install: only for a card without the app and with no choice of its own.
+    autosaveOffered: read.status === 'ready' && read.value.helper === 'not-installed' && read.value.choices[AUTOSAVE_CHOICE] === undefined,
+    newAutosave,
+    setNewAutosave,
+    startAutosave,
     removeHelper: () => void runHelper('removing'),
     pictureNote,
     picking,

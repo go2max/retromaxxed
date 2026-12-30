@@ -20,6 +20,7 @@ import { Preview } from './Preview'
 import type { ChangesView } from './useChanges'
 import type { GamesView } from './useGames'
 import { ProblemsList } from './handheld/ProblemsList'
+import { TestThisGame } from './game-test/TestThisGame'
 import { CompareContents, type SameState } from './SameContent'
 import type { ProblemsState } from './handheld/useProblems'
 
@@ -682,6 +683,7 @@ function GameRow({
         <span className="muted small block">
           {[folder ? `in ${folder}` : null, factsLine(game), showName ? game.fileName : null].filter(Boolean).join(' · ')}
         </span>
+        <TestThisGame driveId={driveId} game={game} />
       </div>
       <span className="row-side">
         {cheats.supports(game.consoleFolder) && (

@@ -44,8 +44,8 @@ export interface SavePlaceReport {
 /** The PSP places the repository knows, lower case, as the save's group path inside the psp folder. */
 const KNOWN_PSP_PLACES = ['psp/savedata/', 'ppsspp/psp/savedata/']
 
-/** How many problems the result page lists by name. The rest are counted. */
-export const MAX_NAMED_PROBLEMS = 3
+export { MAX_NAMED_PROBLEMS } from './save-place-words'
+import { MAX_NAMED_PROBLEMS } from './save-place-words'
 
 const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
@@ -83,7 +83,7 @@ export function judgeSave(entry: SaveEntry, pairs: SavePair[] = SAVE_PAIRS): Sav
 
   // In-game saves and save states: the emulator looks beside its game.
   if (entry.game === null) {
-    return done('problem', 'No game with this name sits beside it in the same folder, so the emulator is most likely not using it.')
+    return done('problem', 'No game with this name sits beside it. The emulator most likely looks beside the game, so this save is most likely not used.')
   }
 
   const single = entry.files.length === 1 ? entry.files[0] : undefined

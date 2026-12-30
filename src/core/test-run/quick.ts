@@ -22,7 +22,7 @@ export const HEADLINE_WORDS: Record<Verdict['headline'], string> = {
 }
 
 export type QuickResult =
-  | { ok: true; headline: string; text: string; limit: string; stopsAtSeconds: number | null }
+  | { ok: true; headline: string; text: string; limit: string; stopsAtSeconds: number | null; verdict: Verdict }
   | { ok: false; text: string }
 
 export async function quickTest(opts: {
@@ -50,6 +50,7 @@ export async function quickTest(opts: {
       text: v.text,
       limit: NOT_ON_HANDHELD,
       stopsAtSeconds: v.stopsAtFrame === null ? null : v.stopsAtFrame / FRAMES_PER_SECOND,
+      verdict: v,
     }
   } catch {
     // The run could not finish (the harness failed to start, or it was stopped). Say so; never guess a result.

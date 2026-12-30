@@ -153,6 +153,23 @@
     "tried": "no"
   },
   {
+    "id": "job-put-back-start-up-files",
+    "kind": "job",
+    "title": "How do I put back a damaged start-up file?",
+    "also": ["damaged boot file", "restore boot.ini", "cut-off boot file", "repair start-up files"],
+    "short": "Run Start-up files and look for damaged start-up files. It offers only copies that were made from this card.",
+    "body": [
+      { "type": "p", "text": "1. Put the card in your computer and open Start-up files." },
+      { "type": "p", "text": "2. Press Look for damaged start-up files. It compares the files with a backup of this card." },
+      { "type": "p", "text": "3. Read each offer. Nothing is put back until you press Yes." },
+      { "type": "p", "text": "4. If you are not sure, press Undo in the same place, or in History." }
+    ],
+    "where": "start-up-check",
+    "links": ["start-up-files", "boot-partition", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
     "id": "job-check-bios-files",
     "kind": "job",
     "title": "How do I check my BIOS files?",
