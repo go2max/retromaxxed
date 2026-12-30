@@ -306,7 +306,12 @@ export function differenceWords(kinds: string[]): string {
 export const GAMES_QUESTION = 'Where should your games go?'
 export const GAMES_QUESTION_HELP = 'A second card holds only games and saves. The system card can hold them too.'
 export const GAMES_CHOICE_SAME = 'On the new system card'
-export const GAMES_CHOICE_SAME_HELP = 'Games and saves go on the card that holds the system. This is the simplest choice.'
+export const GAMES_CHOICE_SAME_HELP = 'Games and saves go on the card that holds the system.'
+/** The one statement above the choice: what fits this system's cards, from games-card-plan.ts. */
+export const gamesFitWords = (plan: { cards: 'two'; suggestedName: string } | { cards: 'ask' }): string =>
+  plan.cards === 'two'
+    ? `This system runs with two cards, so the games fit best on a second card. The suggested name for it is ${plan.suggestedName}.`
+    : "This system doesn't say how many cards it needs. The games can stay on the system card, or go on a second card."
 export const GAMES_CHOICE_SEPARATE = 'On a second card, just for games'
 export const GAMES_CHOICE_SEPARATE_HELP = 'Games and saves go on their own card. The system card stays on its own.'
 export const GAMES_PICK_LINE = 'Put the games card in the reader. If your computer has only one reader, take the other card out first.'
