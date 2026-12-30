@@ -205,9 +205,54 @@ export async function linkCardFolder(folder: string, key: string): Promise<boole
 }
 
 export type CardFolderChoice =
-  | { kind: 'own' | 'linked' | 'new' | 'weak'; folder: string }
+  | { kind: 'own' | 'linked' | 'new' | 'weak'; folder: string; openQuestion?: true; oldFolder?: string }
   | { kind: 'ask'; oldFolder: string; ownFolder: string; name: string }
   | { kind: 'unreadable'; reason: 'no-sizes' | 'damaged-record' }
+
+/** The file in a card's own folder that keeps the answers to "is this the card called ...?". Written only by recordCardAnswer. */
+export const ANSWERS_FILE = 'card-answers.json'
+const MAX_ANSWERS = 200
+export type CardAnswer = 'other' | 'not-sure'
+export interface AnswerRecord {
+  oldFolder: string
+  answer: CardAnswer
+  day: string
+}
+type AnswersRead = { state: 'none' } | { state: 'ok'; answers: AnswerRecord[] } | { state: 'damaged' }
+
+/** The local day as YYYY-MM-DD. A "not sure" is asked again on a later day. */
+export function localDay(now: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
+}
+
+function validFolderName(name: unknown): name is string {
+  return typeof name === 'string' && name.length > 0 && name.length <= 300 && !/[\\/\0]/.test(name) && name !== '.' && name !== '..'
+}
+
+/** A card folder's answers. Missing is "none"; unreadable or wrongly shaped is "damaged" (treated as none, never written over). */
+async function readAnswers(folder: string): Promise<AnswersRead> {
+  let data: Buffer
+  try {
+    data = await readFile(join(folder, ANSWERS_FILE))
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'none' } : { state: 'damaged' }
+  }
+  try {
+    const body = JSON.parse(data.toString('utf8')) as { version?: unknown; answers?: unknown }
+    if (typeof body !== 'object' || body === null || body.version !== 1 || !Array.isArray(body.answers)) return { state: 'damaged' }
+    if (body.answers.length > MAX_ANSWERS) return { state: 'damaged' }
+    const answers: AnswerRecord[] = []
+    for (const a of body.answers as Partial<AnswerRecord>[]) {
+      if (!validFolderName(a?.oldFolder) || (a.answer !== 'other' && a.answer !== 'not-sure')) return { state: 'damaged' }
+      if (typeof a.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.day)) return { state: 'damaged' }
+      answers.push({ oldFolder: a.oldFolder, answer: a.answer, day: a.day })
+    }
+    return { state: 'ok', answers }
+  } catch {
+    return { state: 'damaged' }
+  }
+}
 
 /**
  * Which folder a card uses. Pure reading: nothing is created or written here.
@@ -215,8 +260,12 @@ export type CardFolderChoice =
  * ask: an older sizes-only folder with no link record yet; it may belong to another card, so the person is asked first
  * (ownFolder is where a write goes). new: no folder yet. weak: a card without volume ids, the way it was before.
  * unreadable: a size is missing, or a folder's link record is damaged, so nothing is written.
+ *
+ * The answers in the card's own folder change the question: "other" removes that old folder from the question for
+ * good; "not-sure" asks again on a later day, and on the same day gives 'own' with openQuestion (and the old folder).
+ * An open question with a folder of its own gives 'own' with openQuestion too, so the page can still show it.
  */
-export async function resolveCardFolder(drive: Drive, vault: string): Promise<CardFolderChoice> {
+export async function resolveCardFolder(drive: Drive, vault: string, now: Date = new Date()): Promise<CardFolderChoice> {
   const sizes = fingerprintOf(drive)
   if (sizes === null) return { kind: 'unreadable', reason: 'no-sizes' }
   const key = cardKeyOf(drive) ?? sizes
@@ -240,15 +289,80 @@ export async function resolveCardFolder(drive: Drive, vault: string): Promise<Ca
     links.set(abs, link)
   }
   const own = candidates.find((abs) => abs.endsWith(` ${key}`) || basenameOf(abs) === key)
-  if (own) return { kind: 'own', folder: own }
   const linked = candidates.find((abs) => {
     const link = links.get(abs)
     return link?.state === 'ok' && link.marks.includes(key)
   })
+  if (own === undefined && linked) return { kind: 'linked', folder: linked }
+  const answersRead = await readAnswers(own ?? ownFolder)
+  const answerOf = (abs: string): AnswerRecord | undefined =>
+    answersRead.state === 'ok' ? answersRead.answers.find((a) => a.oldFolder === basenameOf(abs)) : undefined
+  const today = localDay(now)
+  // Old folders still in the question: not this card's own, not linked to it, and not answered "other".
+  const oldOnes = candidates.filter((abs) => {
+    if (abs === own || abs === linked) return false
+    const link = links.get(abs)
+    if (link?.state === 'ok' && link.marks.length > 0) return false
+    return answerOf(abs)?.answer !== 'other'
+  })
+  const todayOne = oldOnes.find((abs) => answerOf(abs)?.answer === 'not-sure' && answerOf(abs)?.day === today)
+  const open = oldOnes.find((abs) => {
+    const a = answerOf(abs)
+    return !a || (a.answer === 'not-sure' && a.day !== today)
+  })
+  const askAgain = open !== undefined && answerOf(open) !== undefined
+  if (todayOne) return { kind: 'own', folder: own ?? ownFolder, openQuestion: true, oldFolder: todayOne }
+  if (open && askAgain) return { kind: 'ask', oldFolder: open, ownFolder: own ?? ownFolder, name: nameOfOld(open, sizes) }
+  if (own) return open ? { kind: 'own', folder: own, openQuestion: true, oldFolder: open } : { kind: 'own', folder: own }
   if (linked) return { kind: 'linked', folder: linked }
-  const old = candidates.find((abs) => links.get(abs)?.state !== 'ok' || (links.get(abs) as { marks: string[] }).marks.length === 0)
-  if (old) return { kind: 'ask', oldFolder: old, ownFolder, name: basenameOf(old).replace(new RegExp(` ${sizes}$`), '') || 'Card' }
+  if (open) return { kind: 'ask', oldFolder: open, ownFolder, name: nameOfOld(open, sizes) }
   return { kind: 'new', folder: ownFolder }
+}
+
+function nameOfOld(abs: string, sizes: string): string {
+  return basenameOf(abs).replace(new RegExp(` ${sizes}$`), '') || 'Card'
+}
+
+/**
+ * Records one answer to the open question: 'yes' links the old folder to this card; 'other' and 'not-sure' are written
+ * to the card's own folder. The old folder is never changed by 'other' or 'not-sure'. A damaged answers file is moved
+ * aside into damaged/ first, never written over. Returns what happened; 'no-question' when nothing is open.
+ */
+export async function recordCardAnswer(
+  drive: Drive,
+  vault: string,
+  answer: 'yes' | CardAnswer,
+  now: Date = new Date()
+): Promise<'linked' | 'saved' | 'no-question' | 'unreadable' | 'failed'> {
+  const choice = await resolveCardFolder(drive, vault, now)
+  if (choice.kind === 'unreadable') return 'unreadable'
+  const oldFolder = choice.kind === 'ask' || (choice.kind === 'own' && choice.openQuestion) ? choice.oldFolder : undefined
+  if (oldFolder === undefined) return 'no-question'
+  const oldName = basenameOf(oldFolder)
+  if (answer === 'yes') {
+    return (await linkCardFolder(oldFolder, cardKeyOf(drive) ?? fingerprintOf(drive) ?? '')) ? 'linked' : 'failed'
+  }
+  const dir = await cardDir(vault, drive)
+  if (dir === null) return 'unreadable'
+  return locked(dir, async () => {
+    const read = await readAnswers(dir)
+    if (read.state === 'damaged') {
+      const aside = join(dir, 'damaged', `${ANSWERS_FILE.replace(/\.json$/, '')}.${localDay(now)}-${randomBytes(3).toString('hex')}.json`)
+      await rename(join(dir, ANSWERS_FILE), aside).catch(() => {})
+    }
+    const kept = read.state === 'ok' ? read.answers.filter((a) => a.oldFolder !== oldName) : []
+    const entry: AnswerRecord = { oldFolder: oldName, answer, day: localDay(now) }
+    const body = Buffer.from(JSON.stringify({ version: 1, answers: [...kept, entry] }, null, 2) + '\n', 'utf8')
+    const temp = await writeTemp(dir, ANSWERS_FILE, body)
+    try {
+      await rename(temp, join(dir, ANSWERS_FILE))
+    } catch (error) {
+      await unlinkQuiet(temp)
+      throw error
+    }
+    await fsyncDir(dir)
+    return 'saved'
+  })
 }
 
 function basenameOf(path: string): string {

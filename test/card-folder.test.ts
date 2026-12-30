@@ -136,7 +136,8 @@ describe('twenty cards of one size', () => {
     for (const d of drives) await mkdir(join(saves(fx.vault), cardFolderName(d)), { recursive: true })
     for (const d of drives) {
       const choice = await resolveCardFolder(d, fx.vault)
-      expect(choice).toEqual({ kind: 'own', folder: join(saves(fx.vault), cardFolderName(d)) })
+      // The old sizes-only folder is still an open question for each card, so each card's own folder says so.
+      expect(choice).toMatchObject({ kind: 'own', folder: join(saves(fx.vault), cardFolderName(d)), openQuestion: true })
     }
   })
 })
