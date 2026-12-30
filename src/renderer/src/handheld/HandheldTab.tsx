@@ -10,6 +10,7 @@ import { ButtonLayouts } from './ButtonLayouts'
 import type { LayoutStart } from '../button-layout-start'
 import { Borders } from './Borders'
 import { WifiBadge } from './WifiBadge'
+import { ProjectFacts } from './ProjectFacts'
 import { SpeedPresets } from './SpeedPresets'
 import { EFFECT_SETTINGS, EVERY_SETTING, SHAPE_SETTINGS, UI_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { EffectList, EffectOption } from '../../../core/handheld-types'
@@ -966,6 +967,7 @@ export function HandheldTab({
       <ButtonLayouts driveId={driveId} start={layoutStart} />
       <Borders driveId={driveId} settingsVersion={view.read.status === 'ready' ? view.read.value.version : null} />
       <LastPlayed view={view} />
+      <ProjectFacts driveId={driveId} />
     </div>
   )
 }
