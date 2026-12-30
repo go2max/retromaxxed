@@ -235,6 +235,26 @@ async function pressVerify(page, app) {
   await page.getByText('Matches the list').first().waitFor({ timeout: 20000 })
   const healthy = await screenText(page)
   if (!/Matches the list 1 .*Could not be read 0/.test(healthy)) throw new Error('healthy file is not shown as matching, with 0 unreadable: ' + healthy.slice(healthy.indexOf('Results'), healthy.indexOf('Results') + 200))
+  // The repair it offers: the same copy under another name. Rename to the list's name, then Undo in History.
+  const renamed = join(dir, 'walk game renamed.sms')
+  renameSync(game, renamed)
+  await page.getByRole('button', { name: 'Check games' }).click()
+  await page.getByRole('button', { name: 'Rename to "Walk Game (USA).sms"…' }).waitFor({ timeout: 20000 })
+  await page.getByRole('button', { name: 'Rename to "Walk Game (USA).sms"…' }).click()
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  await page.getByText(/renamed|Renamed|Changed|changed/).first().waitFor({ timeout: 15000 }).catch(() => {})
+  await page.waitForTimeout(800)
+  const afterRename = rd(dir).join(', ')
+  if (!existsSync(game) || existsSync(renamed)) throw new Error('Rename did not put the name back: the folder now has ' + afterRename)
+  if (readFileSync(game, 'utf8') !== good) throw new Error('the renamed file is not byte for byte the same')
+  await page.getByRole('tab', { name: 'History' }).click()
+  await page.getByRole('button', { name: 'Undo' }).first().click()
+  await page.getByRole('button', { name: 'Put back', exact: true }).click().catch(() => {})
+  await page.waitForTimeout(1500)
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click()
+  if (!existsSync(renamed) || existsSync(game)) throw new Error('Undo did not bring the name back: the folder now has ' + rd(dir).join(', '))
+  if (readFileSync(renamed, 'utf8') !== good) throw new Error('after Undo the file is not byte for byte the same')
+  renameSync(renamed, game)
   // The fault: the file's content changes, so it is no longer the copy on the list.
   writeFileSync(game, 'changed bytes, not the same copy\n')
   await page.getByRole('button', { name: 'Check games' }).click()
@@ -242,7 +262,7 @@ async function pressVerify(page, app) {
   const faulty = await screenText(page)
   rmSync(dir, { recursive: true, force: true })
   rmSync(work, { recursive: true, force: true })
-  return `pressed: with no list Check games is off; with the made-up file matching its list it says "Matches the list"; with the file changed it is listed under "Not on this list" (screen: ${faulty.slice(faulty.indexOf('Not on this list'), faulty.indexOf('Not on this list') + 120)})`
+  return `pressed: with no list Check games is off; a copy renamed by hand is offered \"Rename to ...\", Rename puts the name back, Undo in History puts the renamed file back byte for byte; with the made-up file matching its list it says "Matches the list"; with the file changed it is listed under "Not on this list" (screen: ${faulty.slice(faulty.indexOf('Not on this list'), faulty.indexOf('Not on this list') + 120)})`
 }
 
 /** Presses "Check the card for errors" on the sample card's partition. The sample has no real device, so the check must refuse, plainly. */
