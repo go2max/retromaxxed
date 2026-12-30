@@ -28,6 +28,9 @@ import {
 import { dateStamp, freeBytesOf, ROOM_MARGIN_BYTES } from '../core/flash/copy-card'
 import { writeCopyJob } from '../core/flash/copy-helper'
 import { checkFlash, isDifferentCard, partitionsMatch, type SourceCard } from '../core/flash/check'
+import { sameCardAsConfirmed, watchCardListings, type ConfirmedCard } from '../core/confirmed-card'
+import { touchedFromHelper, type Touched } from '../core/touched'
+import { cardMark } from '../core/card-mark'
 import type { FlashRefusal } from '../core/move-types'
 import { prepareComposedFields, writeComposedJob } from '../core/flash/compose'
 import { FLASHING_ENABLED } from '../core/flash/switch'
@@ -83,13 +86,13 @@ export interface GamesReport {
 
 export type WorkOutcome =
   | { status: 'done'; checked: boolean; head: string | null; file?: string; remountFailed?: string[]; games?: GamesReport }
-  | { status: 'stopped'; remountFailed?: string[]; games?: GamesReport }
-  | { status: 'pulled'; remountFailed?: string[]; games?: GamesReport }
+  | { status: 'stopped'; touched: Touched; remountFailed?: string[]; games?: GamesReport }
+  | { status: 'pulled'; touched: Touched; remountFailed?: string[]; games?: GamesReport }
   | { status: 'declined' }
-  | { status: 'no-room'; needed: number; free: number; remountFailed?: string[] }
+  | { status: 'no-room'; needed: number; free: number; remountFailed?: string[]; touched: Touched }
   /** Refused before anything changed, with the plain sentence to show. */
   | { status: 'refused'; text: string }
-  | { status: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'source-card' | 'not-permitted' | 'other'; remountFailed?: string[]; text?: string; games?: GamesReport }
+  | { status: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'source-card' | 'not-permitted' | 'other'; touched: Touched; remountFailed?: string[]; text?: string; games?: GamesReport }
   | { status: 'not-available' }
 
 export type LookOutcome =
@@ -257,7 +260,7 @@ export function writeSaved(path: string, saved: SavedNewCards): Promise<void> {
 /** Builds the facts the pure steps judge from. Nothing here is a remembered disk number. */
 export async function seenFor(
   drive: Drive,
-  ctx: { work: NewCardsWork; savedCopy: CopyRef | null; systemPrint: CardPrint | null; gamesPrint: CardPrint | null; acceptedId: string | null; acceptedSize: number | null }
+  ctx: { work: NewCardsWork; savedCopy: CopyRef | null; systemPrint: CardPrint | null; gamesPrint: CardPrint | null; confirmed: ConfirmedCard | null }
 ): Promise<CardSeen> {
   // Recognised by the OS's view (size, partitions), never by reading the raw card: that needs permission the app does not have.
   const layout: CardSeen['layout'] = drive.size && drive.size > 0 ? await ctx.work.layoutOf(drive) : 'unknown'
@@ -265,7 +268,8 @@ export async function seenFor(
   const isOldCard: CardSeen['isOldCard'] = ctx.savedCopy === null ? false : !readable ? 'unknown' : sameCard(ctx.savedCopy.source, drive)
   const isSystemCardOfThisRun: CardSeen['isSystemCardOfThisRun'] = ctx.systemPrint === null ? false : !readable ? 'unknown' : sameCard(ctx.systemPrint, drive)
   const isGamesCardOfThisRun: CardSeen['isGamesCardOfThisRun'] = ctx.gamesPrint === null ? false : !readable ? 'unknown' : sameCard(ctx.gamesPrint, drive)
-  const isAcceptedCard = ctx.acceptedId === drive.id && ctx.acceptedSize === drive.size
+  // Tied to the card the ERASE was typed for: its mark, its slot, and never seen gone since (confirmed-card.ts).
+  const isAcceptedCard = sameCardAsConfirmed(ctx.confirmed, drive)
   return {
     sizeBytes: drive.size ?? 0,
     layout,
@@ -299,7 +303,11 @@ export async function headHash(open_: () => Promise<{ read(b: Buffer, o: number,
  */
 export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged: boolean) {
   let saved_: SavedNewCards = saved
-  let acceptedDrive: { id: string; size: number } | null = null
+  // The card the page showed last (its slot, size and mark), and the confirmation the typed ERASE gave it.
+  let acceptedDrive: { id: string; size: number; mark: string } | null = null
+  let confirmed: ConfirmedCard | null = null
+  // While the app's own step runs, its listings are not judged: the card changes under its own work.
+  let ownWork = false
   let runningAbort: AbortController | null = null
   // Each Start gets its own stop switch the moment it is pressed, before anything is looked up, and keeps it for the
   // whole run. A Stop reaches all of them: a run in its first moment, one between two parts, and one still waiting for
@@ -342,8 +350,27 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     return next
   }
 
+  // The one way the controller looks at the card in a slot: a missing card or a failed listing ends the confirmation.
+  const observeListing = (listing: Drive[] | null): void => {
+    if (!confirmed || ownWork) return
+    const now = listing === null ? null : (listing.find((d) => d.id === confirmed!.id) ?? null)
+    if (!sameCardAsConfirmed(confirmed, now)) confirmed = { ...confirmed, goneSince: true }
+  }
+  watchCardListings(observeListing)
+  const look = async (id: string): Promise<Drive | null> => {
+    let drive: Drive | null
+    try {
+      drive = await host.findCard(id)
+    } catch (error) {
+      observeListing(null)
+      throw error
+    }
+    observeListing(drive ? [drive] : [])
+    return drive
+  }
+
   const seen = async (drive: Drive): Promise<CardSeen> =>
-    seenFor(drive, { work: host.work, savedCopy: saved_.copy, systemPrint: saved_.systemPrint, gamesPrint: saved_.gamesPrint, acceptedId: acceptedDrive?.id ?? null, acceptedSize: acceptedDrive?.size ?? null })
+    seenFor(drive, { work: host.work, savedCopy: saved_.copy, systemPrint: saved_.systemPrint, gamesPrint: saved_.gamesPrint, confirmed })
 
   const claimed = async <T>(job: () => Promise<T>): Promise<T | 'busy'> => {
     if (!host.claimBusy()) return 'busy'
@@ -373,13 +400,13 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
   // Looks at the card the window named and sets its state. The id is used for this call only.
   const checkCard = async (driveId: string): Promise<void> => {
-    const drive = await host.findCard(driveId)
+    const drive = await look(driveId)
     if (!drive) {
       await apply({ type: 'card-seen', card: { sizeBytes: 0, layout: 'unknown', isOldCard: false, isSystemCardOfThisRun: false, readable: false } })
       return
     }
     const card = await seen(drive)
-    acceptedDrive = card.readable ? { id: drive.id, size: drive.size ?? 0 } : null
+    acceptedDrive = card.readable ? { id: drive.id, size: drive.size ?? 0, mark: cardMark(drive) } : null
     await apply({ type: 'card-seen', card })
     // The old card is ready: its room is said now, before the copy starts.
     if (saved_.state.step === 'old-card' && saved_.state.phase === 'ready') await roomFor(drive)
@@ -388,7 +415,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   // The accepted card, found again without judging it: same id and size, or it is taken as removed.
   const findAccepted = async (): Promise<Drive | null> => {
     if (!acceptedDrive) return null
-    const drive = await host.findCard(acceptedDrive.id)
+    const drive = await look(acceptedDrive.id)
     if (!drive || drive.size !== acceptedDrive.size) {
       await apply({ type: 'card-removed' })
       return null
@@ -399,7 +426,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   // Re-finds the accepted card before any write: size and head must still match what was accepted.
   const resolveAccepted = async (): Promise<Drive | null> => {
     if (!acceptedDrive) return null
-    const drive = await host.findCard(acceptedDrive.id)
+    const drive = await look(acceptedDrive.id)
     if (!drive || drive.size !== acceptedDrive.size) {
       await apply({ type: 'card-removed' })
       return null
@@ -411,23 +438,34 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   const runWork = async (drive: Drive, kind: 'old' | 'system' | 'games'): Promise<void> => {
     const controller = startAbort
     runningAbort = controller
-    if (controller.signal.aborted) return apply({ type: 'stop' })
+    if (controller.signal.aborted) return apply({ type: 'stop', touched: 'no' })
     const progress: WorkProgress = (p) => {
       // In memory only: progress is not saved, so a restart shows the step as stopped instead.
       saved_ = { ...saved_, state: { ...saved_.state, progress: p } }
     }
     let outcome: WorkOutcome
-    if (kind === 'old') {
-      outcome = await host.work.copyOld(drive, host.copiesFolder() ?? '', progress, controller.signal)
-    } else if (kind === 'system') {
-      if (!saved_.copy) {
-        outcome = { status: 'not-available' }
+    ownWork = true
+    try {
+      if (kind === 'old') {
+        outcome = await host.work.copyOld(drive, host.copiesFolder() ?? '', progress, controller.signal)
+      } else if (kind === 'system') {
+        if (!saved_.copy) {
+          outcome = { status: 'not-available' }
+        } else {
+          outcome = await host.work.writeSystem(drive, saved_.copy, progress, controller.signal)
+        }
       } else {
-        outcome = await host.work.writeSystem(drive, saved_.copy, progress, controller.signal)
+        if (!saved_.copy) outcome = { status: 'not-available' }
+        else outcome = await host.work.writeGames(drive, saved_.copy, { systemPrint: saved_.systemPrint, formatted: saved_.gamesPending, gamesPrint: saved_.gamesPrint }, progress, controller.signal)
       }
-    } else {
-      if (!saved_.copy) outcome = { status: 'not-available' }
-      else outcome = await host.work.writeGames(drive, saved_.copy, { systemPrint: saved_.systemPrint, formatted: saved_.gamesPending, gamesPrint: saved_.gamesPrint }, progress, controller.signal)
+    } finally {
+      ownWork = false
+    }
+    // The app's own checked write changed the card's mark (a format, a system): the confirmation moves to the card as it
+    // reads back now. A write that did not check, or that stopped or failed, leaves the old mark, so the ERASE is asked again.
+    if (confirmed && outcome.status === 'done' && outcome.checked && kind !== 'old') {
+      const now = await host.findCard(drive.id)
+      if (now && now.id === confirmed.id) confirmed = { ...confirmed, mark: cardMark(now) }
     }
     await finish(drive, kind, outcome)
   }
@@ -454,10 +492,10 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       if (kind === 'system' && outcome.checked) {
         // The written card, as the OS now lists it (mounted again): the games step refuses it by this print, and
         // the look is copied onto it before it is called ready. The look is the last part of the system step.
-        const fresh = await host.findCard(drive.id)
+        const fresh = await look(drive.id)
         if (!fresh) {
           notice = 'The new card was taken out before its look was copied. Put it in again and press Go on.'
-          return apply({ type: 'failed', reason: 'other' })
+          return apply({ type: 'failed', reason: 'other', touched: 'partly' })
         }
         saved_ = { ...saved_, systemPrint: printOf(fresh), lookPending: true }
         return runLook(fresh)
@@ -467,18 +505,18 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       await runEject(drive)
       return
     }
-    if (outcome.status === 'stopped') return apply({ type: 'stop' })
-    if (outcome.status === 'pulled') return apply({ type: 'card-removed' })
+    if (outcome.status === 'stopped') return apply({ type: 'stop', touched: outcome.touched })
+    if (outcome.status === 'pulled') return apply({ type: 'card-removed', touched: outcome.touched })
     if (outcome.status === 'declined') return apply({ type: 'password-declined' })
-    if (outcome.status === 'no-room') return apply({ type: 'failed', reason: 'no-room' })
-    if (outcome.status === 'not-available') return apply({ type: 'failed', reason: 'not-available' })
-    if (outcome.status === 'refused') return apply({ type: 'failed', reason: 'other' })
-    return apply({ type: 'failed', reason: outcome.reason })
+    if (outcome.status === 'no-room') return apply({ type: 'failed', reason: 'no-room', touched: outcome.touched })
+    if (outcome.status === 'not-available') return apply({ type: 'failed', reason: 'not-available', touched: 'no' })
+    if (outcome.status === 'refused') return apply({ type: 'failed', reason: 'other', touched: 'no' })
+    return apply({ type: 'failed', reason: outcome.reason, touched: outcome.touched })
   }
 
   /** Measures a new card's speed after its check. A card that can't be measured fairly shows a sentence, never a number. */
   const measureAfterCheck = async (drive: Drive, label: string): Promise<void> => {
-    const fresh = (await host.findCard(drive.id)) ?? drive
+    const fresh = (await look(drive.id)) ?? drive
     // Its result goes to the card's history. A test that didn't run is no fault of the card, so the page doesn't mention it.
     await host.work.measureCard(fresh, label, (p) => {
       saved_ = { ...saved_, state: { ...saved_.state, progress: p } }
@@ -489,7 +527,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   const runLook = async (drive: Drive): Promise<void> => {
     const controller = startAbort
     runningAbort = controller
-    if (controller.signal.aborted) return apply({ type: 'stop' })
+    if (controller.signal.aborted) return apply({ type: 'stop', touched: 'partly' })
     const progress: WorkProgress = (p) => {
       saved_ = { ...saved_, state: { ...saved_.state, progress: p } }
     }
@@ -503,14 +541,15 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       return runEject(drive)
     }
     // The look stays pending: going on later copies the look only, and the system card is not written again.
-    if (look.status === 'stopped') return apply({ type: 'stop' })
+    // The system card is already written when its look is copied: a look that did not finish leaves it partly done.
+    if (look.status === 'stopped') return apply({ type: 'stop', touched: 'partly' })
     if (look.status === 'missing-themes') {
       await host.work.eject(drive).catch(() => false)
-      return apply({ type: 'failed', reason: 'look-missing' })
+      return apply({ type: 'failed', reason: 'look-missing', touched: 'partly' })
     }
     notice = look.status === 'failed' ? look.reason : null
     await host.work.eject(drive).catch(() => false)
-    return apply({ type: 'failed', reason: look.status === 'not-available' ? 'not-available' : 'other' })
+    return apply({ type: 'failed', reason: look.status === 'not-available' ? 'not-available' : 'other', touched: 'partly' })
   }
 
   const handle = async (event: WindowEvent): Promise<void> => {
@@ -528,7 +567,10 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
         return apply({ type: 'use-copy', recordOk: good })
       }
       case 'type-erase':
-        return apply({ type: 'type-erase', text: event.text })
+        await apply({ type: 'type-erase', text: event.text })
+        // The typed ERASE is for the card the page showed last. It holds only while that card stays in the slot.
+        if (saved_.state.eraseTyped) confirmed = acceptedDrive ? { id: acceptedDrive.id, mark: acceptedDrive.mark, goneSince: false } : null
+        return
       case 'finish':
         // The end of the steps: the next pair of cards starts at the first step. The copy of the old card stays known, so
         // it can be used again and the old card is still recognised. Only from the last page, never in the middle.
@@ -663,7 +705,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     async writeTarget(): Promise<Drive | null> {
       const step = saved_.state.step
       if (!acceptedDrive || (step !== 'system-card' && step !== 'games-card')) return null
-      const drive = await host.findCard(acceptedDrive.id)
+      const drive = await look(acceptedDrive.id)
       return drive && drive.size === acceptedDrive.size ? drive : null
     },
     /** Whether the steps were started and are not at their beginning. Read by the start page. */
@@ -920,7 +962,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       if (!enabled) return { status: 'not-available' }
       const free = await (deps.freeBytes ?? freeBytesOf)(folder)
       const needed = (drive.size ?? 0) + ROOM_MARGIN_BYTES
-      if (free < needed) return { status: 'no-room', needed, free }
+      if (free < needed) return { status: 'no-room', touched: 'no', needed, free }
       const baseName = `old-card-${dateStamp(new Date())}`
       const token = randomBytes(32).toString('hex')
       const outcome = await runHelperJob({
@@ -933,35 +975,35 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
         signal
       })
       if (outcome.kind === 'declined') return { status: 'declined' }
-      if (outcome.kind === 'cancelled') return { status: 'stopped' }
-      if (outcome.kind === 'not-permitted') return { status: 'failed', reason: 'not-permitted' }
-      if (outcome.kind !== 'result') return { status: 'failed', reason: 'other' }
+      if (outcome.kind === 'cancelled') return { status: 'stopped', touched: 'no' }
+      if (outcome.kind === 'not-permitted') return { status: 'failed', reason: 'not-permitted', touched: 'no' }
+      if (outcome.kind !== 'result') return { status: 'failed', reason: 'other', touched: 'no' }
       const r = outcome.result as unknown as CopyHelperResult
       const remountFailed = r.remountFailed.map((f) => f.mountPath)
       if (r.status === 'done') {
         const head = await headHash(() => open(r.path, 'r'))
-        if (!head) return { status: 'failed', reason: 'other', remountFailed }
+        if (!head) return { status: 'failed', reason: 'other', touched: 'no', remountFailed }
         return { status: 'done', checked: true, head, file: r.path, remountFailed }
       }
       if (r.status === 'refused') {
-        if (r.reason === 'changed') return { status: 'pulled', remountFailed }
-        if (r.reason === 'too-little-room') return { status: 'no-room', needed, free, remountFailed }
+        if (r.reason === 'changed') return { status: 'pulled', touched: 'no', remountFailed }
+        if (r.reason === 'too-little-room') return { status: 'no-room', touched: 'no', needed, free, remountFailed }
         if (r.reason === 'not-allowed') return { status: 'not-available', remountFailed }
-        return { status: 'failed', reason: 'other', remountFailed }
+        return { status: 'failed', reason: 'other', touched: 'no', remountFailed }
       }
-      if (r.reason === 'cancelled') return { status: 'stopped', remountFailed }
-      if (r.reason === 'read-error') return { status: 'failed', reason: 'read-error', remountFailed }
-      if (r.reason === 'not-permitted') return { status: 'failed', reason: 'not-permitted', remountFailed }
-      if (r.reason === 'check-mismatch') return { status: 'failed', reason: 'check-mismatch', remountFailed }
-      return { status: 'failed', reason: 'other', remountFailed }
+      if (r.reason === 'cancelled') return { status: 'stopped', touched: 'no', remountFailed }
+      if (r.reason === 'read-error') return { status: 'failed', reason: 'read-error', touched: 'no', remountFailed }
+      if (r.reason === 'not-permitted') return { status: 'failed', reason: 'not-permitted', touched: 'no', remountFailed }
+      if (r.reason === 'check-mismatch') return { status: 'failed', reason: 'check-mismatch', touched: 'no', remountFailed }
+      return { status: 'failed', reason: 'other', touched: 'no', remountFailed }
     },
     async writeSystem(drive, copy, progress, signal) {
       if (!enabled) return { status: 'not-available' }
       // The old card, as it was seen when copied, must never be written over: refused here, before anything starts.
       const refusal = systemWriteRefusal(drive, copy, deps.platform, deps.minCardBytes)
-      if (refusal === 'is-source-card') return { status: 'failed', reason: 'source-card' }
-      if (refusal === 'changed') return { status: 'pulled' }
-      if (refusal) return { status: 'failed', reason: 'other' }
+      if (refusal === 'is-source-card') return { status: 'failed', reason: 'source-card', touched: 'no' }
+      if (refusal === 'changed') return { status: 'pulled', touched: 'no' }
+      if (refusal) return { status: 'failed', reason: 'other', touched: 'no' }
       const token = randomBytes(32).toString('hex')
       const fields = await prepareComposedFields({
         copyPath: copy.file,
@@ -989,9 +1031,11 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
     async writeGames(drive, copy, opts, progress, signal) {
       if (!enabled) return { status: 'not-available' }
       // The old card is never formatted, whatever the page thought it saw: refused here too, before anything starts.
-      if (isOldCardRefused(copy.source, drive)) return { status: 'failed', reason: 'source-card' }
+      if (isOldCardRefused(copy.source, drive)) return { status: 'failed', reason: 'source-card', touched: 'no' }
       let print: CardPrint | null = opts.gamesPrint
       let mount: string | null = null
+      // Once this call has formatted the card, any later failure leaves it partly changed.
+      const changedNow: Touched = opts.formatted ? 'no' : 'partly'
       if (!opts.formatted) {
         // The app's own format path (formatGamesCard): the same checks, the same helper job and the same check after.
         const folders = topLevelFolders(allConsoles().map((c) => c.folder)).folders
@@ -1008,23 +1052,24 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
         )
         if (formatted.status === 'declined') return { status: 'declined' }
         if (formatted.status === 'refused') return { status: 'refused', text: formatted.text }
-        if (formatted.status === 'failed') return { status: 'failed', reason: formatted.reason === 'not-permitted' ? 'not-permitted' : 'other', text: formatted.text }
-        if (formatted.status === 'not-ready') return { status: 'failed', reason: 'other', text: formatted.text }
+        if (formatted.status === 'failed') return { status: 'failed', reason: formatted.reason === 'not-permitted' ? 'not-permitted' : 'other', text: formatted.text, touched: touchedFromHelper(formatted.cardTouched) }
+        // The format finished but the card is not ready: it was changed.
+        if (formatted.status === 'not-ready') return { status: 'failed', reason: 'other', text: formatted.text, touched: 'partly' }
       }
       // Looked up again after the format (or for the resumed games): the card's games part and its printed layout.
       const after = (await (deps.listDrives ?? listDrives)(deps.platform).catch(() => [] as Drive[])).find((d) => d.id === drive.id)
-      if (!after) return { status: 'failed', reason: 'other', text: 'The games card is not listed, so its games could not be copied. Put it in again and press Go on.' }
+      if (!after) return { status: 'failed', reason: 'other', touched: changedNow, text: 'The games card is not listed, so its games could not be copied. Put it in again and press Go on.' }
       // With one reader every card has the same id, so the card may have been swapped: games go only onto the card we made.
-      if (!isOurGamesCard(after, { gamesPrint: opts.formatted ? opts.gamesPrint : null, size: drive.size, oldCard: copy.source })) return { status: 'pulled' }
+      if (!isOurGamesCard(after, { gamesPrint: opts.formatted ? opts.gamesPrint : null, size: drive.size, oldCard: copy.source })) return { status: 'pulled', touched: changedNow }
       mount = after.partitions[0]?.mountPath ?? null
-      if (!mount) return { status: 'failed', reason: 'other', text: "The games card isn't mounted on this computer, so its games couldn't be copied. Put it in again and press Go on." }
+      if (!mount) return { status: 'failed', reason: 'other', touched: changedNow, text: "The games card isn't mounted on this computer, so its games couldn't be copied. Put it in again and press Go on." }
       if (!opts.formatted) {
         print = printOf(after)
         // Before any games are copied: no Spotlight indexing of the card (macOS only). A failure does not stop the copy.
         await markNeverIndex(mount, deps.platform).catch(() => 'failed' as const)
         await deps.afterFormat?.(after).catch(() => undefined)
       }
-      return copyGamesTo(copy.file, mount, print, progress, signal)
+      return copyGamesTo(copy.file, mount, print, progress, signal, changedNow)
     },
     async copyLook(drive, copy, progress, signal) {
       if (!enabled) return { status: 'not-available' }
@@ -1060,10 +1105,12 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
  * Fills a games card from the copy, with the fill engine: saves first, then the rest. Each run is counted; the read back
  * compares every planned file with its stored SHA-256. A file that does not read back is forgotten, so going on copies it again.
  */
-export async function copyGamesTo(copyFile: string, mount: string, print: CardPrint | null, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome> {
+export async function copyGamesTo(copyFile: string, mount: string, print: CardPrint | null, progress: WorkProgress, signal: AbortSignal, before: Touched = 'no'): Promise<WorkOutcome> {
   const plan = await planFillFromCopy(copyFile, mount)
+  // Games are written from the first file on. A stop or failure with nothing copied yet may still have begun one: can't tell.
+  const touchedAfter = (copied: number): Touched => (before === 'partly' || copied > 0 ? 'partly' : 'unknown')
   try {
-    if (plan.refusal) return { status: 'failed', reason: 'other', text: plan.refusal, games: gamesReport(print, 0, 0, plan) }
+    if (plan.refusal) return { status: 'failed', reason: 'other', touched: before, text: plan.refusal, games: gamesReport(print, 0, 0, plan) }
     const selected = plan.sections.map((sec) => sec.key)
     let copied = 0
     let skipped = 0
@@ -1077,13 +1124,14 @@ export async function copyGamesTo(copyFile: string, mount: string, print: CardPr
       }
       copied += run.outcome.copied
       const games = gamesReport(print, copied, skipped, plan)
-      if (run.outcome.reason === 'cancelled') return { status: 'stopped', games }
-      if (run.outcome.reason === 'removed') return { status: 'pulled', games }
-      if (run.outcome.reason === 'full') return { status: 'failed', reason: 'write-error', text: 'The games card ran out of room. The games copied so far are kept; put in a bigger card or free some room.', games }
-      return { status: 'failed', reason: 'write-error', text: 'The games could not be copied. The copied ones are kept.', games }
+      const touched = touchedAfter(copied)
+      if (run.outcome.reason === 'cancelled') return { status: 'stopped', touched, games }
+      if (run.outcome.reason === 'removed') return { status: 'pulled', touched, games }
+      if (run.outcome.reason === 'full') return { status: 'failed', reason: 'write-error', touched, text: 'The games card ran out of room. The games copied so far are kept; put in a bigger card or free some room.', games }
+      return { status: 'failed', reason: 'write-error', touched, text: 'The games could not be copied. The copied ones are kept.', games }
     }
     const check = await checkFilled(mount, { expected: plan.jobs.map((j) => j.rel), signal })
-    if (check.stopped) return { status: 'stopped', games: gamesReport(print, copied, skipped, plan) }
+    if (check.stopped) return { status: 'stopped', touched: 'partly', games: gamesReport(print, copied, skipped, plan) }
     const planned = new Set(plan.jobs.map((j) => j.rel))
     const bad = check.rows.filter((r) => planned.has(r.rel) && r.status !== 'fine')
     const missing = [...planned].filter((rel) => !check.rows.some((r) => r.rel === rel))
@@ -1095,7 +1143,7 @@ export async function copyGamesTo(copyFile: string, mount: string, print: CardPr
       const text = set.asks.length > 0
         ? `These saves did not read back the same. They are not replaced by the app; the card keeps them as they are: ${set.asks.join(', ')}.`
         : `Some games did not read back the same. They are moved aside on the card and copied again when you press Go on: ${names.join(', ')}.`
-      return { status: 'failed', reason: 'check-mismatch', text, games: gamesReport(print, copied, skipped, plan) }
+      return { status: 'failed', reason: 'check-mismatch', touched: 'partly', text, games: gamesReport(print, copied, skipped, plan) }
     }
     return { status: 'done', checked: true, head: null, games: gamesReport(print, copied, skipped, plan) }
   } finally {
@@ -1115,20 +1163,29 @@ function stageOf(stage: string): CopyProgress['stage'] {
   return (STAGES as readonly string[]).includes(stage) ? (stage as CopyProgress['stage']) : 'writing'
 }
 
-function mapJob(outcome: Awaited<ReturnType<typeof runHelperJob>>): WorkOutcome {
+/**
+ * The helper's answer as a step outcome. `touched` says how far the card was changed: 'no' only when the helper
+ * reported that nothing changed, 'unknown' when there is no answer (the helper died or never reported).
+ */
+export function mapJob(outcome: Awaited<ReturnType<typeof runHelperJob>>): WorkOutcome {
   if (outcome.kind === 'declined') return { status: 'declined' }
-  if (outcome.kind === 'cancelled') return { status: 'stopped' }
-  if (outcome.kind === 'busy') return { status: 'failed', reason: 'other' }
-  if (outcome.kind === 'no-result') return { status: 'failed', reason: 'other' }
-  if (outcome.kind === 'not-permitted') return { status: 'failed', reason: 'not-permitted' }
+  if (outcome.kind === 'cancelled') return { status: 'stopped', touched: 'no' }
+  if (outcome.kind === 'busy') return { status: 'failed', reason: 'other', touched: 'no' }
+  if (outcome.kind === 'no-result') return { status: 'failed', reason: 'other', touched: 'unknown' }
+  if (outcome.kind === 'not-permitted') return { status: 'failed', reason: 'not-permitted', touched: 'no' }
   const r: HelperJobResult = outcome.result
   if (r.status === 'done') return { status: 'done', checked: r.checked === true, head: null }
   if (r.status === 'refused' && r.reason === 'not-allowed') return { status: 'not-available' }
-  // The card is not the one confirmed any more, or is no longer in the reader: it was taken out, nothing is called ready.
-  if (r.status === 'refused' && r.reason === 'changed') return { status: 'pulled' }
-  if (r.status === 'refused') return { status: 'failed', reason: 'other' }
-  // A card the helper could not open (macOS removable-volume permission) is named as such, not as a write error.
-  if ((r.outcome as { reason?: unknown } | undefined)?.reason === 'not-permitted') return { status: 'failed', reason: 'not-permitted' }
-  return { status: 'failed', reason: 'write-error' }
+  // The card is not the one confirmed any more, or is no longer in the reader: it was taken out, before anything changed.
+  if (r.status === 'refused' && r.reason === 'changed') return { status: 'pulled', touched: 'no' }
+  if (r.status === 'refused') return { status: 'failed', reason: 'other', touched: 'no' }
+  // The helper's own account of the card: a FlashOutcome with cardTouched. Anything else is "can't tell".
+  const flash = r.outcome as { reason?: unknown; cardTouched?: unknown } | undefined
+  const touched = touchedFromHelper(typeof flash?.cardTouched === 'boolean' ? flash.cardTouched : null)
+  if (flash?.reason === 'not-permitted') return { status: 'failed', reason: 'not-permitted', touched: 'no' }
+  if (flash?.reason === 'card-removed') return { status: 'pulled', touched }
+  if (flash?.reason === 'cancelled') return { status: 'stopped', touched }
+  if (flash?.reason === 'did-not-match') return { status: 'failed', reason: 'check-mismatch', touched }
+  return { status: 'failed', reason: 'write-error', touched }
 }
 

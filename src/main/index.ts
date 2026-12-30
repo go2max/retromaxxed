@@ -82,6 +82,7 @@ import { gateCardWrite } from './write-gate'
 import { setSystemCheckAllowed } from './system-check-run'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
 import { dropAbsentCards, forgetCardCheck, repairCardCheck } from './write-gate'
+import { noteCardListing } from '../core/confirmed-card'
 import { REMOVABLE_SETTINGS_URL } from '../core/flash/mac-access-words'
 import { registerSaveHandlers } from './saves'
 import { recordSetUpStep } from './tools/card-health'
@@ -157,7 +158,16 @@ let artLookup: { at: number; drives: Drive[] } | null = null
 let artLookupRunning: Promise<Drive[]> | null = null
 
 async function findCards(): Promise<Drive[]> {
-  const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  let listed: Drive[]
+  try {
+    listed = await listDrives()
+  } catch (error) {
+    // A listing that could not be read ends any typed confirmation, as a missing card does (confirmed-card.ts).
+    noteCardListing(null)
+    throw error
+  }
+  noteCardListing(listed)
+  const cards = listed.filter((drive) => checkDrive(drive).ok)
   // A fresh listing: answers for cards that are gone, or whose slot holds another card now, are dropped at once.
   dropAbsentCards(cards)
   for (const card of cards) noteListedCard(card)

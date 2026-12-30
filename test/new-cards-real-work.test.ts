@@ -97,7 +97,7 @@ describe('the old card is never written over (the write uses the old card as it 
     const work = makeRealWork(deps(spy.runner))
     // The reader gives the same id and the same layout the copy was made from.
     const outcome: WorkOutcome = await work.writeSystem(card('/dev/sdb', 8 * GB, parts), copy, () => undefined, new AbortController().signal)
-    expect(outcome).toEqual({ status: 'failed', reason: 'source-card' })
+    expect(outcome).toEqual({ status: 'failed', reason: 'source-card', touched: 'no' })
     expect(spy.calls.length).toBe(0)
     expect(readFileSync(copy.file).equals(bytes)).toBe(true)
   })
@@ -158,7 +158,7 @@ describe('the copy of the old card goes through the privileged helper', () => {
   it('the card pulled while the copy helper runs: refused as changed, reported as pulled', async () => {
     const spy = fakeHelper(() => ({ status: 'refused', reason: 'changed', remountFailed: [] }))
     const outcome = await makeRealWork(deps(spy.runner)).copyOld(OLD, folderFor('dest-pulled'), () => undefined, new AbortController().signal)
-    expect(outcome).toEqual({ status: 'pulled', remountFailed: [] })
+    expect(outcome).toEqual({ status: 'pulled', touched: 'no', remountFailed: [] })
   })
 
   it('stop while the copy helper runs: the helper stops at its next block and the step is stopped', async () => {
@@ -174,7 +174,7 @@ describe('the copy of the old card goes through the privileged helper', () => {
   it('a copy the helper could not do because the card was in use: failed, not called fine', async () => {
     const spy = fakeHelper(() => ({ status: 'refused', reason: 'in-use', message: 'busy', remountFailed: [] }))
     const outcome = await makeRealWork(deps(spy.runner)).copyOld(OLD, folderFor('dest-busy'), () => undefined, new AbortController().signal)
-    expect(outcome).toEqual({ status: 'failed', reason: 'other', remountFailed: [] })
+    expect(outcome).toEqual({ status: 'failed', reason: 'other', touched: 'no', remountFailed: [] })
   })
 
   it('a partition the helper could not mount again is named in the outcome', async () => {
@@ -263,7 +263,7 @@ describe('the games card step never touches another card', () => {
       const spy = fakeHelper(() => ({ status: 'done' }))
       const work = makeRealWork(deps(spy.runner))
       const outcome = await work.writeGames(card('/dev/sdb', 8 * GB, parts), copy, { systemPrint: null, formatted, gamesPrint: formatted ? printOf(gamesCard()) : null }, () => undefined, new AbortController().signal)
-      expect(outcome).toEqual({ status: 'failed', reason: 'source-card' })
+      expect(outcome).toEqual({ status: 'failed', reason: 'source-card', touched: 'no' })
       expect(spy.calls).toHaveLength(0)
     }
   })
