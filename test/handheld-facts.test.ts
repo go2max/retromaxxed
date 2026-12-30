@@ -202,7 +202,8 @@ describe.runIf(RUN_SHELLS.length > 0)('Facts for the project: the collector', ()
         expect(r.stdout.trim()).toBe('sudo -n true: needs a password or is not allowed')
       })
 
-      it('stops a read that hangs, and finishes in under 20 seconds', () => {
+      // The limit comes from the system's `timeout`, which every handheld system has and macOS doesn't.
+      it.runIf(available('timeout'))('stops a read that hangs, and finishes in under 20 seconds', () => {
         const stub = join(dir, 'slow')
         mkdirSync(stub)
         writeFileSync(join(stub, 'sudo'), '#!/bin/sh\nsleep 30\n')
