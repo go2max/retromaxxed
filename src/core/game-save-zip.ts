@@ -202,12 +202,18 @@ export function applyZipsToPlan(
 ): ZipAdjust {
   const zipped = new Set<number>()
   const reasons = new Map(kept)
+  // Names the batch already holds: a picked .zip with the same name as a zip made here must not be replaced by it.
+  const inBatch = new Set(plan.items.filter((i) => i.status === 'ready' && i.rel !== null).map((i) => i.rel!.toLowerCase()))
   const items: ImportItem[] = plan.items.map((item) => {
     const zip = made.get(item.id)
     if (!zip || item.status !== 'ready' || item.rel === null) return item
     const newRel = zipNameRel(item.rel)
     if (existing.has(newRel.toLowerCase())) {
       reasons.set(item.id, 'A zip with this name is already on the card, so the file stays as it is.')
+      return item
+    }
+    if (inBatch.has(newRel.toLowerCase())) {
+      reasons.set(item.id, 'Another file picked with this name is a zip, so the file stays as it is.')
       return item
     }
     zipped.add(item.id)
