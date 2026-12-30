@@ -3756,6 +3756,17 @@ function renameRefusal(rel: string): string | null {
   return null
 }
 
+/**
+ * A rename's target: the same rules as renameRefusal, except that a target may also be a set-aside place inside the
+ * studio folder (archive/<id>/...), the place "set aside" uses. Nothing else in the studio folder is a target.
+ */
+function renameTargetRefusal(rel: string): string | null {
+  const prefix = `${STUDIO}/archive/`
+  if (!rel.startsWith(prefix)) return renameRefusal(rel)
+  if (!isSafeRelative(rel) || rel.length <= prefix.length) return 'path'
+  return renameRefusal(rel.slice(prefix.length))
+}
+
 function validateRenames(raw: unknown): MoveStep[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_STEPS) return null
   const froms = new Set<string>()
@@ -3765,7 +3776,7 @@ function validateRenames(raw: unknown): MoveStep[] | null {
     if (!isObject(item)) return null
     const { from, to, bytes, modifiedMs } = item
     if (typeof from !== 'string' || typeof to !== 'string') return null
-    if (renameRefusal(from) !== null || renameRefusal(to) !== null) return null
+    if (renameRefusal(from) !== null || renameTargetRefusal(to) !== null) return null
     if (from.toLowerCase() === to.toLowerCase()) return null
     if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
     if (typeof modifiedMs !== 'number' || !Number.isFinite(modifiedMs)) return null
@@ -3832,7 +3843,7 @@ async function runRename(
     if (!isObject(m)) return failed('other')
     const { from, to, expectSize, expectMtimeMs } = m
     if (typeof from !== 'string' || typeof to !== 'string') return failed('other')
-    if (renameRefusal(from) !== null || renameRefusal(to) !== null || from.toLowerCase() === to.toLowerCase()) return failed('other')
+    if (renameRefusal(from) !== null || renameTargetRefusal(to) !== null || from.toLowerCase() === to.toLowerCase()) return failed('other')
     if (typeof expectSize !== 'number' || !Number.isSafeInteger(expectSize) || expectSize < 0) return failed('other')
     if (typeof expectMtimeMs !== 'number' || !Number.isFinite(expectMtimeMs)) return failed('other')
     steps.push({ from, to, bytes: expectSize, modifiedMs: expectMtimeMs })
