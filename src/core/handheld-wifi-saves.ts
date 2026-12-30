@@ -326,6 +326,10 @@ export interface StoredSave {
   /** The listing as it was at the last look: a save that looks the same is not read again. */
   listed: { bytes: number; mtimeSec: number } | null
   versions: StoredVersion[]
+  /** The checksum both sides had at the last successful copy or put. Compare saves uses it; never a clock. */
+  common?: string
+  /** The computer's own save for this game: the checksum the computer holds now. Missing: its last version. */
+  current?: string
 }
 
 export interface StoredIndex {
@@ -368,7 +372,16 @@ export function parseStoredIndex(data: unknown, roots: readonly string[] = HANDH
     if (isRecord(raw.listed) && typeof raw.listed.bytes === 'number' && typeof raw.listed.mtimeSec === 'number') {
       listed = { bytes: raw.listed.bytes, mtimeSec: raw.listed.mtimeSec }
     }
-    saves[key] = { key, root, rel, listed, versions }
+    const save: StoredSave = { key, root, rel, listed, versions }
+    if (raw.common !== undefined) {
+      if (typeof raw.common !== 'string' || !SHA256.test(raw.common)) return null
+      save.common = raw.common
+    }
+    if (raw.current !== undefined) {
+      if (typeof raw.current !== 'string' || !SHA256.test(raw.current)) return null
+      save.current = raw.current
+    }
+    saves[key] = save
   }
   return { format: 1, saves }
 }
@@ -418,7 +431,7 @@ async function writeTemp(dir: string, name: string, data: Buffer): Promise<strin
 }
 
 /** Writes one file whole, or not at all: temporary name, sync, read back, then rename into place. */
-async function writeWhole(dir: string, name: string, data: Buffer): Promise<void> {
+export async function writeWhole(dir: string, name: string, data: Buffer): Promise<void> {
   const temp = await writeTemp(dir, name, data)
   try {
     await rename(join(dir, temp), join(dir, name))
@@ -436,7 +449,7 @@ async function readObjectOk(dir: string, sha: string): Promise<boolean> {
   return data !== null && createHash('sha256').update(data).digest('hex') === sha
 }
 
-function versionId(now: Date): string {
+export function versionId(now: Date): string {
   const p = (n: number) => String(n).padStart(2, '0')
   const day = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}`
   const time = `${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
@@ -619,6 +632,11 @@ async function copyOne(
   const last = stored?.versions[stored.versions.length - 1]
   if (last && last.sha256 === sha) {
     await recordListed(dirs.root, index, item, stored)
+    if (stored && (stored.common !== sha || stored.current !== sha)) {
+      stored.common = sha
+      stored.current = sha
+      await saveIndex(dirs.root, index)
+    }
     return 'same'
   }
   if (data.length === 0 || data.every((b) => b === 0)) return 'empty'
@@ -636,6 +654,8 @@ async function copyOne(
   await writeWhole(dirs.versions, `${id}.json`, Buffer.from(`${JSON.stringify({ key: item.key, ...version })}\n`))
   save.versions.push(version)
   save.listed = { bytes: item.bytes, mtimeSec: item.mtimeSec }
+  save.common = sha
+  save.current = sha
   index.saves[item.key] = save
   await saveIndex(dirs.root, index)
   return smaller ? 'smaller-kept' : 'copied'
@@ -648,7 +668,7 @@ async function recordListed(root: string, index: StoredIndex, item: PlanItem, st
   await saveIndex(root, index)
 }
 
-async function loadIndex(root: string, roots: readonly string[]): Promise<StoredIndex | null> {
+export async function loadIndex(root: string, roots: readonly string[]): Promise<StoredIndex | null> {
   const path = join(root, 'index.json')
   const info = await lstat(path).catch(() => null)
   if (info === null) return emptyIndex()
@@ -660,7 +680,7 @@ async function loadIndex(root: string, roots: readonly string[]): Promise<Stored
   }
 }
 
-async function saveIndex(root: string, index: StoredIndex): Promise<void> {
+export async function saveIndex(root: string, index: StoredIndex): Promise<void> {
   await writeWhole(root, 'index.json', Buffer.from(`${JSON.stringify(index, null, 2)}\n`))
 }
 
@@ -689,7 +709,7 @@ export function outcomeMessage(out: CopyOutcome): string {
 /* ---- Locks: one run per folder ---- */
 
 const queues = new Map<string, Promise<unknown>>()
-function locked<T>(dir: string, task: () => Promise<T>): Promise<T> {
+export function locked<T>(dir: string, task: () => Promise<T>): Promise<T> {
   const previous = queues.get(dir) ?? Promise.resolve()
   const run = previous.then(task, task)
   const tail = run.then(

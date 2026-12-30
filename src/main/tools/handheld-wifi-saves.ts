@@ -33,6 +33,19 @@ import { configText, CONFIG_NAME, KNOWN_HOSTS_NAME, privateAddress, sshDataDir }
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import { sendActions } from '../handheld-wifi-send'
 import type { GameLink } from '../../core/handheld-wifi-games'
+import {
+  compareGo,
+  compareLook,
+  goMessage,
+  listWrites,
+  readRecord,
+  sshWriteLink,
+  undoRecord,
+  type CompareRow,
+  type RowResult,
+  type WriteLink
+} from '../../core/handheld-wifi-compare'
+import { loadIndex, locked, storeDirs } from '../../core/handheld-wifi-saves'
 
 export const TITLE = 'Saves and games over Wi-Fi'
 export const DEFAULT_PORT = 22
@@ -46,6 +59,8 @@ export interface WifiSavesEnv {
   platform: string
   /** Makes the link for a config file. The real one runs ssh; tests pass a fake. */
   link(configPath: string): Link
+  /** The write link for a config file (Compare saves). The real one runs ssh; tests pass a fake. */
+  writes?(configPath: string): WriteLink
   /** The games link for a config file. The real one runs ssh; tests pass a fake. Optional: the real one is used when absent. */
   games?(configPath: string): GameLink
   now(): Date
@@ -129,29 +144,40 @@ function namesFor(plan: CopyPlan, action: PlanItem['action']): string[] {
     .map((item) => `${labelOf(item.root)}/${plainTitle(item.rel)}`)
 }
 
-/** The steps for "look": check the card, find the paired handheld, list its saves, build a plan. Writes nothing. */
-async function look(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+/**
+ * Finds the paired handheld for the address typed, or else the one on the card, and points the config at it. The same
+ * checks for Look, Copy and Compare: the card first, then the host key, then the config. Writes only the pairing files.
+ */
+async function pairedHandheld(context: ToolContext, env: WifiSavesEnv, typedAddress: unknown): Promise<{ ok: true; configPath: string; address: string; port: number; shortCode: string; link: Link } | { ok: false; message: string }> {
   const safety = checkDrive(context.drive)
-  if (!safety.ok) return { stage: 'stop', message: safety.reason }
-  const typed = typeof args === 'object' && args !== null ? (args as { address?: unknown }).address : undefined
-  if (typeof typed === 'string' && typed.length > 40) return { stage: 'stop', message: 'Type the handheld address as four numbers with dots, such as 192.168.1.20.' }
+  if (!safety.ok) return { ok: false, message: safety.reason }
+  const typed = typedAddress
+  if (typeof typed === 'string' && typed.length > 40) return { ok: false, message: 'Type the handheld address as four numbers with dots, such as 192.168.1.20.' }
   let address: string | null = typeof typed === 'string' && typed.trim() !== '' ? typed.trim() : null
   let port = DEFAULT_PORT
   if (address === null) {
     const reported = await reportedAddress(context)
-    if (reported === null) return { stage: 'stop', message: 'Type the handheld address first. The handheld has not reported one on this card yet.' }
+    if (reported === null) return { ok: false, message: 'Type the handheld address first. The handheld has not reported one on this card yet.' }
     address = reported.address
     port = reported.port
   }
   const checked = privateAddress(address)
-  if (!checked.ok) return { stage: 'stop', message: checked.reason }
+  if (!checked.ok) return { ok: false, message: checked.reason }
   const link = env.link(join(env.dataDir, CONFIG_NAME))
   const found = await findPaired({ link, knownHostsText: await knownHostsText(env.dataDir), address: checked.address, port })
-  if (!found.ok) return { stage: 'stop', message: found.message }
-
+  if (!found.ok) return { ok: false, message: found.message }
   const point = await pointConfigAt(env, found.address, found.port, found.keyBase64)
-  if (!point.ok) return { stage: 'stop', message: point.message }
-  const realLink = env.link(point.configPath)
+  if (!point.ok) return { ok: false, message: point.message }
+  return { ok: true, configPath: point.configPath, address: found.address, port: found.port, shortCode: found.shortCode, link: env.link(point.configPath) }
+}
+
+/** The steps for "look": check the card, find the paired handheld, list its saves, build a plan. Writes nothing. */
+async function look(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+  const typed = typeof args === 'object' && args !== null ? (args as { address?: unknown }).address : undefined
+  const paired = await pairedHandheld(context, env, typed)
+  if (!paired.ok) return { stage: 'stop', message: paired.message }
+  const found = { address: paired.address, port: paired.port, shortCode: paired.shortCode }
+  const realLink = paired.link
 
   const listings: ListingParse[] = []
   const notes: string[] = []
@@ -177,7 +203,7 @@ async function look(context: ToolContext, env: WifiSavesEnv, args: unknown): Pro
   const now = env.now().getTime()
   dropOldPlans(now)
   const id = newPlanId()
-  plans.set(id, { plan, vault, configPath: point.configPath, address: found.address, port: found.port, createdAt: now })
+  plans.set(id, { plan, vault, configPath: paired.configPath, address: found.address, port: found.port, createdAt: now })
   return {
     stage: 'preview',
     planId: id,
@@ -253,11 +279,190 @@ async function status(context: ToolContext, env: WifiSavesEnv): Promise<unknown>
   return { reportedAddress: reported?.address ?? null, paired }
 }
 
+/* ---- Compare saves (issue #127, last step): one answer per save, and a preview before any change ---- */
+
+interface ComparePlanStored {
+  rows: CompareRow[]
+  vault: string
+  configPath: string
+  address: string
+  createdAt: number
+}
+
+const comparePlans = new Map<string, ComparePlanStored>()
+const COMPARE_ROW_LIMIT = 400
+
+function newCompareId(): string {
+  return randomBytes(12).toString('hex')
+}
+
+/** One line for the window: the save's name as text, and what was done with it. */
+const RESULT_WORDS: Record<RowResult, string> = {
+  copied: 'copied to this computer',
+  written: 'put on the handheld',
+  unconfirmed: 'could not be checked on the handheld. Look again before anything else',
+  changed: 'changed on the handheld since the preview, so not replaced',
+  running: 'not put: a game is running, or it could not be told',
+  'link-lost': 'not finished: the connection dropped. The old save is still there',
+  stopped: 'not finished: Stop was pressed. The old save is still there',
+  failed: 'not done: it could not be checked. Nothing was replaced',
+  'not-chosen': 'left alone: no choice was made',
+  'not-done': 'not started: an earlier step did not finish'
+}
+
+async function compareLookAction(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+  const typed = typeof args === 'object' && args !== null ? (args as { address?: unknown }).address : undefined
+  const includeStates = typeof args === 'object' && args !== null && (args as { includeStates?: unknown }).includeStates === true
+  const paired = await pairedHandheld(context, env, typed)
+  if (!paired.ok) return { stage: 'stop', message: paired.message }
+  const listings: ListingParse[] = []
+  const notes: string[] = []
+  for (const root of HANDHELD_ROOTS) {
+    const out = await paired.link.list(root, new AbortController().signal)
+    if (!out.ok) {
+      if (out.reason === 'link') return { stage: 'stop', message: 'The connection to the handheld dropped while the saves were being listed. Nothing was changed. Try again.' }
+      if (out.reason === 'too-big') return { stage: 'stop', message: 'The list of saves on the handheld is too big to read in one go. Nothing was changed.' }
+      notes.push(`${labelOf(root)} could not be read on the handheld, so its saves are not compared.`)
+      continue
+    }
+    if (out.partial) notes.push(`Some folders in ${labelOf(root)} could not be read, so some saves may be missing from the comparison.`)
+    listings.push(parseListing(out.data, root))
+  }
+  const index = parseStoredIndex(await readStoredIndex(context.vault), HANDHELD_ROOTS)
+  if (index === null) return { stage: 'stop', message: 'The list of copies on this computer can’t be read, so nothing was compared. Nothing was changed.' }
+  const found = await compareLook({ link: paired.link, listings, index, includeStates, signal: context.signal })
+  if (!found.ok) {
+    return { stage: 'stop', message: found.reason === 'stopped' ? 'The comparison was stopped. Nothing was changed.' : 'The connection to the handheld dropped while the saves were being compared. Nothing was changed. Try again.' }
+  }
+  const wl = (env.writes ?? sshWriteLink)(paired.configPath)
+  const busy = await wl.busy(context.signal)
+  const game = busy === 'idle' ? 'none' : busy === 'running' ? 'running' : 'unknown'
+  const now = env.now().getTime()
+  for (const [oldId, stored] of comparePlans) if (now - stored.createdAt > PLAN_MAX_AGE_MS) comparePlans.delete(oldId)
+  const id = newCompareId()
+  const rows = found.rows.slice(0, COMPARE_ROW_LIMIT)
+  if (found.rows.length > COMPARE_ROW_LIMIT) notes.push(`Only the first ${COMPARE_ROW_LIMIT} saves are in this list. Look again after the first ones are done.`)
+  comparePlans.set(id, { rows, vault: context.vault, configPath: paired.configPath, address: paired.address, createdAt: now })
+  const names = (answer: CompareRow['answer']) => rows.filter((r) => r.answer === answer).map((r) => ({ id: r.id, name: `${labelOf(r.root)}/${plainTitle(r.rel)}`, bytes: r.bytes }))
+  return {
+    stage: 'preview',
+    planId: id,
+    address: paired.address,
+    shortCode: paired.shortCode,
+    game,
+    counts: { same: rows.filter((r) => r.answer === 'same').length, handheldNewer: names('handheld-newer').length, computerNewer: names('computer-newer').length, both: names('both').length, notChecked: names('not-checked').length },
+    sameCount: rows.filter((r) => r.answer === 'same').length,
+    handheldNewer: names('handheld-newer'),
+    computerNewer: names('computer-newer'),
+    both: names('both'),
+    notChecked: names('not-checked').map((n) => n.name),
+    leftOut: found.leftOut,
+    computerOnly: found.computerOnly,
+    notes: [...notes, ...found.notes]
+  }
+}
+
+async function compareGoAction(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+  const body = typeof args === 'object' && args !== null ? (args as { planId?: unknown; choices?: unknown }) : {}
+  const id = body.planId
+  if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id)) return { status: 'refused', message: 'Compare the saves first, then press Yes.' }
+  const stored = comparePlans.get(id)
+  comparePlans.delete(id)
+  if (!stored || env.now().getTime() - stored.createdAt > PLAN_MAX_AGE_MS) return { status: 'refused', message: 'That comparison is out of date. Compare the saves again.' }
+  const choices: Record<string, string> = {}
+  const known = new Set(stored.rows.filter((r) => r.answer === 'both').map((r) => r.id))
+  if (typeof body.choices === 'object' && body.choices !== null) {
+    for (const [rowId, value] of Object.entries(body.choices as Record<string, unknown>)) {
+      if (!known.has(rowId)) return { status: 'refused', message: 'One choice does not match a save in the list. Compare the saves again.' }
+      if (value !== 'handheld' && value !== 'computer') return { status: 'refused', message: 'Choose the handheld or this computer for each save that changed on both sides.' }
+      choices[rowId] = value
+    }
+  }
+  if (running) return { status: 'refused', message: 'A copy is already running.' }
+  running = true
+  let out
+  try {
+    out = await compareGo({
+      vault: stored.vault,
+      rows: stored.rows,
+      choices,
+      link: env.link(stored.configPath),
+      wl: (env.writes ?? sshWriteLink)(stored.configPath),
+      signal: context.signal,
+      progress: (done, total) => context.progress(done, total),
+      roots: HANDHELD_ROOTS
+    })
+  } catch {
+    out = { status: 'refused' as const, results: {}, recordIds: {}, copy: null, refused: 'The comparison stopped on this computer. Look at the handheld and this computer before trying again.' }
+  } finally {
+    running = false
+  }
+  const message = goMessage(out)
+  const lines = stored.rows
+    .filter((r) => out.results[r.id] !== undefined)
+    .map((r) => ({ name: `${labelOf(r.root)}/${plainTitle(r.rel)}`, result: RESULT_WORDS[out.results[r.id] as RowResult], recordId: out.recordIds[r.id] ?? null }))
+  const done = out.status === 'done' && Object.values(out.results).every((r) => r === 'copied' || r === 'written' || r === 'not-chosen')
+  await context.record({ action: 'copy', title: `${TITLE}: compare saves`, items: [], result: done ? 'done' : 'failed', ...(done ? {} : { reason: message }) })
+  return { status: out.status, message, lines }
+}
+
+/** Puts a kept version back on the handheld, with the same steps as a put. Needs the handheld to answer now. */
+async function compareUndoAction(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+  const body = typeof args === 'object' && args !== null ? (args as { recordId?: unknown; address?: unknown }) : {}
+  const id = body.recordId
+  if (typeof id !== 'string' || !/^\d{8}-\d{6}-[0-9a-f]{6}$/.test(id)) return { status: 'refused', message: 'Choose a put from the list to undo.' }
+  const record = await readRecord(context.vault, id)
+  if (record === null) return { status: 'refused', message: 'That record can’t be read, so nothing was undone.' }
+  if (record.state !== 'written' && record.state !== 'pending') return { status: 'refused', message: 'That put is already undone, or was not finished.' }
+  const paired = await pairedHandheld(context, env, body.address)
+  if (!paired.ok) return { status: 'refused', message: paired.message }
+  if (running) return { status: 'refused', message: 'A copy is already running.' }
+  running = true
+  let message: string
+  let ok = false
+  try {
+    const dirs = await storeDirs(context.vault)
+    if (dirs === null) message = 'The copy folder on this computer could not be used. Nothing was changed.'
+    else {
+      const result = await locked(dirs.root, async () => {
+        const index = await loadIndex(dirs.root, HANDHELD_ROOTS)
+        if (index === null) return null
+        const wl = (env.writes ?? sshWriteLink)(paired.configPath)
+        return undoRecord({ dirs, index, link: paired.link, wl, signal: context.signal, now: () => env.now() }, record)
+      })
+      if (result === null) message = 'The list of copies on this computer can’t be read. Nothing was changed.'
+      else if (result.outcome === 'written') {
+        ok = true
+        message = 'The kept save is back on the handheld.'
+      } else if (result.outcome === 'undone-already') message = 'That put is already undone.'
+      else if (result.outcome === 'changed') message = 'The save on the handheld changed since that put, so it was not put back. Nothing was changed.'
+      else if (result.outcome === 'running') message = 'A game is running on the handheld, or it could not be told. Close it first. Nothing was changed.'
+      else if (result.outcome === 'unconfirmed') message = 'The save could not be checked on the handheld after the put back. Look at it before anything else. The kept copy is still on this computer.'
+      else message = 'The put back did not finish. The save is either the old one or the one that was put back. Try again.'
+    }
+  } catch {
+    message = 'The put back stopped on this computer. Nothing else was changed.'
+  } finally {
+    running = false
+  }
+  await context.record({ action: 'undo', title: `${TITLE}: put back a kept save`, items: [], result: ok ? 'done' : 'failed', ...(ok ? {} : { reason: message }) })
+  return { status: ok ? 'done' : 'refused', message }
+}
+
+async function compareWritesAction(context: ToolContext): Promise<unknown> {
+  const writes = await listWrites(context.vault)
+  return { writes: writes.map((w) => ({ id: w.id, name: `${labelOf(w.root)}/${plainTitle(w.rel)}`, at: w.at, state: w.state, canUndo: w.canUndo })) }
+}
+
 export function wifiActions(env: WifiSavesEnv): Record<string, ToolAction> & { status: ToolAction; look: ToolAction; copy: ToolAction } {
   return {
     status: (context) => status(context, env),
     look: (context, args) => look(context, env, args),
     copy: (context, args) => copy(context, env, args),
+    'compare-look': (context, args) => compareLookAction(context, env, args),
+    'compare-go': (context, args) => compareGoAction(context, env, args),
+    'compare-undo': (context, args) => compareUndoAction(context, env, args),
+    'compare-list': (context) => compareWritesAction(context),
     ...sendActions(env)
   }
 }
