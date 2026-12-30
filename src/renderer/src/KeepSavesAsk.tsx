@@ -9,6 +9,7 @@ interface ChoiceState {
   told: boolean
   lastAt?: string | null
   lastAdded?: number | null
+  note?: 'newer-app' | 'unreadable'
 }
 interface RunResult {
   status: string
@@ -161,6 +162,19 @@ export function KeepChoiceLine({ driveId }: { driveId: string }) {
 
   // With copying off for every card, the tick box says it all.
   if (!state?.remembered || state.allOff) return null
+  if (state.note) {
+    // Not shown as "off" or "on": the choice is not known here, so it is not changed here either.
+    return (
+      <section className="section keep-choice" aria-labelledby="keep-choice-title">
+        <h2 id="keep-choice-title">Copies on this computer</h2>
+        <p>
+          {state.note === 'newer-app'
+            ? 'These copy choices were changed by a newer version of the app. They are not changed here.'
+            : "The copy choice for this card couldn't be read right now, so it isn't changed here. Try again in a moment."}
+        </p>
+      </section>
+    )
+  }
   const last = lastRunSentence(state.lastAt, state.lastAdded)
   async function set(off: boolean) {
     try {

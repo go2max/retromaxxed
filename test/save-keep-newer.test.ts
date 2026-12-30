@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readRecords, setCopyOff } from '../src/core/save-keep-choice'
+import { readRecords, setCopyOff, UNREADABLE_TEXT } from '../src/core/save-keep-choice'
 
 const FP = 'abcdef012345'
 const OTHER = 'ffffffffffff'
@@ -35,6 +35,21 @@ describe('keep-a-copy choices written by a newer app', () => {
       await writeFile(file, '{ not json', 'utf8')
       expect((await readRecords(file)).size).toBe(0)
       expect((await readdir(dir)).some((n) => n.includes('damaged'))).toBe(true)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('a choices file that cannot be read is never taken as "none" and never written over', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'keep-newer-'))
+    try {
+      // A directory where the file should be: reading it fails with an error that is not "no file".
+      const file = join(dir, 'save-keep-choices.json')
+      await mkdir(file)
+      await expect(readRecords(file)).rejects.toThrow(UNREADABLE_TEXT)
+      await expect(setCopyOff(file, FP, true)).rejects.toThrow(UNREADABLE_TEXT)
+      expect((await readdir(dir))).toEqual(['save-keep-choices.json'])
+      expect((await readdir(file))).toEqual([])
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

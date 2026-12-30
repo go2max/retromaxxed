@@ -62,14 +62,31 @@ function isNewer(text: string | null): boolean {
   }
 }
 
-/** Reads the records. Missing means none. A damaged file is set aside and counts as none. Never throws. */
+export const UNREADABLE_TEXT = 'The keep-a-copy choices could not be read, so they were not changed.'
+
+/** The file's text. Null only when there is no file. Any other read error (locked, busy, I/O) is never "no file". */
+async function readText(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw new Error(UNREADABLE_TEXT)
+  }
+}
+
+/** Reads the records. Missing means none. A damaged file is set aside and counts as none. Throws when the file can't be read at all. */
 export async function readRecords(file: string): Promise<KeepRecords> {
-  const text = await readFile(file, 'utf8').catch(() => null)
+  const text = await readText(file)
   const parsed = parseRecords(text)
   if (parsed !== null) return parsed
   if (isNewer(text)) return new Map()
   await rename(file, `${file}.damaged-${Date.now()}`).catch(() => undefined)
   return new Map()
+}
+
+/** True when the file on disk was written by a newer version of the app. Throws when it can't be read. */
+export async function isNewerFile(file: string): Promise<boolean> {
+  return isNewer(await readText(file))
 }
 
 /** Writes the whole file to a temporary name, reads it back, then renames it over the old one. */
@@ -91,7 +108,7 @@ function current(records: KeepRecords, fingerprint: string): CardKeepRecord {
 let queue: Promise<unknown> = Promise.resolve()
 function change(file: string, edit: (records: KeepRecords) => void): Promise<void> {
   const next = queue.then(async () => {
-    if (isNewer(await readFile(file, 'utf8').catch(() => null))) {
+    if (isNewer(await readText(file))) {
       throw new Error('The keep-a-copy choices were saved by a newer version of the app, so they were not changed.')
     }
     const records = await readRecords(file)
