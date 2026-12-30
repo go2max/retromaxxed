@@ -260,13 +260,19 @@ facts_filter() {
       t = tolower(s)
       if (length(s) > 200) return 1
       if (s ~ /[^ -~]/) return 1
-      if (s ~ /[0-9A-Fa-f][0-9A-Fa-f]([:-][0-9A-Fa-f][0-9A-Fa-f]){5}/) return 1
+      if (s ~ mac) return 1
       if (s ~ /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/) return 1
       if (s ~ /[0-9A-Fa-f]+:[0-9A-Fa-f]+:/) return 1
-      if (s ~ /[0-9A-Fa-f]{12}/) return 1
+      if (s ~ long) return 1
       if (s ~ /^  CONFIG_[A-Z0-9_]+: /) return 0
       if (t ~ /serial|passw|psk|ssid|secret|token|private|wlan|wifi|hostname|address|\/home|\/root|\/media|cmdline|root=|user/) return 1
       return 0
+    }
+    # Written out, not as {5} or {12}: older mawk takes those as plain text, and the check would silently do nothing.
+    BEGIN {
+      h = "[0-9A-Fa-f]"; mac = h h; long = ""
+      for (i = 0; i < 5; i++) mac = mac "[:-]" h h
+      for (i = 0; i < 12; i++) long = long h
     }
     { if (bad($0)) left++; else print }
     END { print "Lines left out to keep private things out: " left + 0 }

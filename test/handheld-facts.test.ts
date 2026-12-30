@@ -268,6 +268,16 @@ describe.runIf(RUN_SHELLS.length > 0)('Facts for the project: the privacy filter
   })
 })
 
+describe('the patterns of the privacy filter', () => {
+  it('uses no {n} counts, which older mawk takes as plain text without a word', () => {
+    const screen = readFileSync(join(__dirname, '../handheld/screens/55-facts.sh'), 'utf8')
+    const filter = screen.slice(screen.indexOf('facts_filter() {'), screen.indexOf('facts_save() {'))
+    expect(filter.length).toBeGreaterThan(300)
+    const code = filter.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n')
+    expect(code).not.toMatch(/\{\d+(,\d*)?\}/)
+  })
+})
+
 describe.runIf(RUN_SHELLS.length > 0)('Facts for the project: the screen and the card file', () => {
   it('the screen is a plain entry in the Tools menu, under its own name', () => {
     expect(factsScript).toContain('screen_entry "Facts for the project" screen_facts')
