@@ -876,7 +876,7 @@ export function registerNewCardsHandlers(real: NewCardsHost, practice: NewCardsH
 // ---- Two cards at once (src/main/new-cards-pair.ts) -------------------------------------------------------
 
 export interface PairCardInfo { id: string; name: string; size: number; reader: string | null }
-export interface PairViews { system: NewCardsView; games: NewCardsView }
+export interface PairViews { system: NewCardsView; games: NewCardsView; cards: { system: PairCardInfo; games: PairCardInfo } }
 /** What the pair page gets back from an event: the two pages, the ends once both sides ended, and a notice. */
 export interface PairReply { views: PairViews | null; finished: { system: SideEnd; games: SideEnd } | null; notice: string | null }
 
@@ -913,11 +913,12 @@ async function pairCopy(host: PairHost): Promise<CopyRef | null> {
 const infoOf = (d: Drive): PairCardInfo => ({ id: d.id, name: d.name, size: d.size ?? 0, reader: d.bus ?? null })
 
 /** The live pair (one at a time), and which side has ended its latest run. */
-let livePair: { pair: NewCardsPair; cards: Record<PairSide, Drive>; ended: Record<PairSide, boolean> } | null = null
+let livePair: { pair: NewCardsPair; cards: Record<PairSide, Drive>; ended: Record<PairSide, boolean>; started: boolean } | null = null
 
 async function pairViews(): Promise<PairViews | null> {
   if (!livePair) return null
-  return { system: livePair.pair.view('system'), games: livePair.pair.view('games') }
+  const { pair, cards } = livePair
+  return { system: pair.view('system'), games: pair.view('games'), cards: { system: infoOf(cards.system), games: infoOf(cards.games) } }
 }
 
 /**
@@ -945,7 +946,8 @@ export function registerPairHandlers(host: PairHost, make: typeof createPair): v
   ipcMain.handle('newcards:pair-start', async (_e, raw: unknown): Promise<{ ok: true; views: PairViews } | { ok: false; notice: string }> => {
     const ids = parsePairIds(raw)
     if (!ids) return { ok: false, notice: 'That choice is not known. Nothing was changed.' }
-    if (livePair) return { ok: false, notice: 'The two cards are already being set up. Nothing was changed.' }
+    // A pair that has been started is not replaced. One that was only chosen is (its choice is made again).
+    if (livePair?.started) return { ok: false, notice: 'The two cards are already being set up. Nothing was changed.' }
     const copy = await pairCopy(host)
     if (!copy) return { ok: false, notice: 'The copy of your old card is not ready. Nothing was changed.' }
     const list = await host.listDrives()
@@ -954,7 +956,7 @@ export function registerPairHandlers(host: PairHost, make: typeof createPair): v
     if (!system || !games) return { ok: false, notice: 'One of the cards is no longer in the reader. Nothing was changed.' }
     const made = await make(host, copy, { system, games })
     if (!made.ok) return { ok: false, notice: made.sentence }
-    livePair = { pair: made.pair, cards: { system, games }, ended: { system: false, games: false } }
+    livePair = { pair: made.pair, cards: { system, games }, ended: { system: false, games: false }, started: false }
     // The person's choice of the system card is the check of each side's card: each side then waits for its own ERASE.
     await made.pair.event('system', { type: 'check-card', driveId: system.id })
     await made.pair.event('games', { type: 'check-card', driveId: games.id })
@@ -978,7 +980,10 @@ export function registerPairHandlers(host: PairHost, make: typeof createPair): v
 
     }
     // A side has ended when its latest start has returned, or when it was stopped. Typing an ERASE changes nothing here.
-    if (event.type === 'start') live.ended[side] = false
+    if (event.type === 'start') {
+      live.ended[side] = false
+      live.started = true
+    }
     await live.pair.event(side, event)
     if (event.type === 'start' || event.type === 'stop') live.ended[side] = true
     if (!(live.ended.system && live.ended.games)) return { views: await pairViews(), finished: null, notice: null }

@@ -216,11 +216,16 @@ describe('pair-start and pair-event: every value is checked', () => {
     expect(w.writes).toEqual([])
   })
 
-  it('refuses a second pair while one is live', async () => {
+  it('a chosen but unstarted pair is replaced; a started one is not', async () => {
     const w = world([...TWO(), OLD], EMPTY)
     await saveCopy(w, OLD)
     await wire(w)
     expect((await call('newcards:pair-start', { systemId: 'sdb', gamesId: 'sdc' })).ok).toBe(true)
+    expect((await call('newcards:pair-start', { systemId: 'sdc', gamesId: 'sdb' })).ok).toBe(true)
+    expect((await call('newcards:pair-view')).cards.system.id).toBe('sdc')
+    await call('newcards:pair-event', { side: 'system', type: 'type-erase', text: 'ERASE' })
+    await call('newcards:pair-event', { side: 'games', type: 'type-erase', text: 'ERASE' })
+    await call('newcards:pair-event', { side: 'system', type: 'start' })
     expect((await call('newcards:pair-start', { systemId: 'sdb', gamesId: 'sdc' })).ok).toBe(false)
   })
 })
