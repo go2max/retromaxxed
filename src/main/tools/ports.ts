@@ -18,7 +18,7 @@ interface Listing {
 }
 
 const listings = new Map<string, Listing>()
-const plans = new Map<string, { driveId: string; plan: ChangePlan; names: string[] }>()
+const plans = new Map<string, { driveId: string; plan: ChangePlan; names: string[]; rows: PortRow[] }>()
 const MAX_PLANS = 20
 
 function signatureOf(rows: PortRow[]): string {
@@ -113,7 +113,7 @@ const preview: ToolAction = async (context, args) => {
   if (!result.ok) return { status: 'refused', reason: result.reason }
   if (plans.size >= MAX_PLANS) plans.delete(plans.keys().next().value!)
   const planId = randomBytes(8).toString('hex')
-  plans.set(planId, { driveId: context.drive.id, plan: result.plan, names: result.names })
+  plans.set(planId, { driveId: context.drive.id, plan: result.plan, names: result.names, rows })
   return {
     status: 'previewed',
     planId,
@@ -125,11 +125,24 @@ const preview: ToolAction = async (context, args) => {
   }
 }
 
+/** True when two plans move the same files (compared by where each one starts). */
+function sameFiles(a: { from: string }[], b: { from: string }[]): boolean {
+  const x = a.map((s) => s.from).sort()
+  const y = b.map((s) => s.from).sort()
+  return x.length === y.length && x.every((v, i) => v === y[i])
+}
+
 const apply: ToolAction = async (context, args) => {
   const a = (args ?? {}) as { planId?: unknown }
   const entry = typeof a.planId === 'string' ? plans.get(a.planId) : undefined
   if (!entry || entry.driveId !== context.drive.id) return { status: 'refused', reason: 'Preview the ports again first.' }
   plans.delete(a.planId as string)
+  // A file added to a port after the preview is not in the plan: the set-aside would leave it behind while the
+  // screen says the port was set aside. So the same ports are worked out again, and the set-aside waits for a new preview.
+  const again = await previewSetAside(context.drive, entry.rows, 'Set aside ports')
+  if (!again.ok || !sameFiles(again.plan.steps, entry.plan.steps)) {
+    return { status: 'refused', reason: 'The ports changed after the preview. Nothing was set aside. Preview them again.' }
+  }
   const outcome = await context.change(() => setAsideApply(context.drive, entry.plan))
   const done = outcome.status === 'done'
   await context.record({
