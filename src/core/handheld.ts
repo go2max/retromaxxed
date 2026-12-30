@@ -2,7 +2,9 @@ import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import appSource from '../../handheld/app.sh?raw'
-import { duplicateAwkDefinitions, duplicateRegionsShell } from './handheld-duplicates'
+import { duplicateAwkDefinitions, duplicateLanguagesShell, duplicateRegionsShell } from './handheld-duplicates'
+import { LANGUAGE_CHOICES } from './game-release'
+import { REGIONS } from './duplicates'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
@@ -157,9 +159,14 @@ const DUPLICATE_MARK = '#@@DUPLICATE_DEFINITIONS@@'
 function screensWithDuplicates(): string {
   const text = withVersion(screensBlock())
   const regionsMark = '#@@DUPLICATE_REGIONS@@'
+  const languagesMark = '#@@DUPLICATE_LANGUAGES@@'
   if (text.split(DUPLICATE_MARK).length !== 2) throw new Error('The screens have no single duplicate tables marker.')
   if (text.split(regionsMark).length !== 2) throw new Error('The screens have no single region list marker.')
-  return text.replace(DUPLICATE_MARK, () => duplicateAwkDefinitions()).replace(regionsMark, () => duplicateRegionsShell())
+  if (text.split(languagesMark).length !== 2) throw new Error('The screens have no single language list marker.')
+  return text
+    .replace(DUPLICATE_MARK, () => duplicateAwkDefinitions())
+    .replace(regionsMark, () => duplicateRegionsShell())
+    .replace(languagesMark, () => duplicateLanguagesShell())
 }
 
 /**
@@ -202,9 +209,20 @@ export interface ParsedFull extends ParsedSettings {
   helpLevel: HelpLevel | null
   /** The theme the handheld should use at its next start, or null for the menu's own theme. */
   theme: string | null
+  /** The region and language the duplicate rules use, as the card has them. Null for a line that is not there. */
+  duplicates: DuplicateChoices | null
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'brightness', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
+/**
+ * The region and language for the "Find duplicates" rules, from this computer. A value is a name from the duplicate
+ * rules' own lists; '' means the person chose "no preference"; null means the card has no line, so the handheld asks.
+ */
+export interface DuplicateChoices {
+  region: string | null
+  language: string | null
+}
+
+const KNOWN_KEYS = new Set(['format', 'volume', 'brightness', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help', 'region', 'language'])
 /** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
 const CLOCK_VALUE = /^[0-9]{1,12}$/
 
@@ -236,6 +254,9 @@ export function parseFull(text: string): ParsedFull {
   const menu: ConsoleMenuLines = { hidden: null, sort: null }
   let helpLevel: HelpLevel | null = null
   let theme: string | null = null
+  let region: string | null = null
+  let language: string | null = null
+  let duplicatesOnCard = false
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '')
     if (line.trim() === '' || line.startsWith('#')) continue
@@ -286,9 +307,16 @@ export function parseFull(text: string): ParsedFull {
       theme = value
     } else if (key === 'help') {
       helpLevel = parseHelpLevel(value)
+    } else if (key === 'region' && (value === '' || (REGIONS as string[]).includes(value))) {
+      region = value
+      duplicatesOnCard = true
+    } else if (key === 'language' && (value === '' || (LANGUAGE_CHOICES as string[]).includes(value))) {
+      language = value
+      duplicatesOnCard = true
     }
   }
-  return { settings, removeRequested, choices, kept, menu, theme, helpLevel }
+  const duplicates = duplicatesOnCard ? { region: region ?? null, language: language ?? null } : null
+  return { settings, removeRequested, choices, kept, menu, theme, helpLevel, duplicates }
 }
 
 /** The settings file for these values. A removal request is kept when `removeRequested` is set. */
@@ -301,7 +329,8 @@ export function formatSettings(
   nowSeconds: number = Math.floor(Date.now() / 1000),
   theme: string | null = null,
   helpLevel: HelpLevel | null = null,
-  removeCopies: boolean = false
+  removeCopies: boolean = false,
+  duplicates: DuplicateChoices | null = null
 ): string {
   const lines = [
     SETTINGS_NOTE,
@@ -334,6 +363,9 @@ export function formatSettings(
   }
   if (menu.hidden !== null) lines.push(`hidden=${menu.hidden.join(';')}`)
   if (menu.sort !== null) lines.push(`sort=${menu.sort}`)
+  // The region and language for the duplicate rules. A line is written only for a value the card has or the computer gave.
+  if (duplicates !== null && duplicates.region !== null) lines.push(`region=${duplicates.region}`)
+  if (duplicates !== null && duplicates.language !== null) lines.push(`language=${duplicates.language}`)
   lines.push(...kept)
   return lines.join('\n') + '\n'
 }
@@ -776,7 +808,7 @@ export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = 
         const helpChanged = helpLevel !== null && parsed.helpLevel !== helpLevel
         if (helpChanged || addAutosave) {
           const choices = addAutosave ? { ...parsed.choices, [AUTOSAVE_CHOICE]: autosave } : parsed.choices
-          await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, choices, parsed.kept, parsed.menu, undefined, parsed.theme, helpLevel ?? parsed.helpLevel, false), 'utf8'))
+          await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, choices, parsed.kept, parsed.menu, undefined, parsed.theme, helpLevel ?? parsed.helpLevel, false, parsed.duplicates), 'utf8'))
         }
       }
     }
@@ -804,9 +836,19 @@ export async function requestRemoval(drive: Drive): Promise<HandheldOutcome> {
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept, parsed?.menu, undefined, parsed?.theme ?? null, parsed?.helpLevel ?? null), 'utf8')
+      Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept, parsed?.menu, undefined, parsed?.theme ?? null, parsed?.helpLevel ?? null, false, parsed?.duplicates ?? null), 'utf8')
     )
   })
+}
+
+/**
+ * The region and language written on save. The card's own answer stays; a value the card does not have yet comes from
+ * this computer, when it knows one (the computer's country and language, as the desktop's rules read them).
+ */
+export function duplicateLinesToKeep(card: DuplicateChoices | null, computed: DuplicateChoices | null): DuplicateChoices | null {
+  const region = card?.region ?? computed?.region ?? null
+  const language = card?.language ?? computed?.language ?? null
+  return region === null && language === null ? null : { region, language }
 }
 
 /**
@@ -820,7 +862,8 @@ export async function saveSettings(
   version: string | null,
   choices?: Record<string, string>,
   helpLevel?: HelpLevel | null,
-  removeCopies: boolean = false
+  removeCopies: boolean = false,
+  computed: DuplicateChoices | null = null
 ): Promise<HandheldOutcome> {
   const valid = validSettings(settings)
   if (valid === null) return { status: 'failed', reason: 'invalid' }
@@ -845,7 +888,7 @@ export async function saveSettings(
       studio,
       SETTINGS,
       Buffer.from(
-        formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, helpLevel ?? parsed?.helpLevel ?? null, removeCopies === true),
+        formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, helpLevel ?? parsed?.helpLevel ?? null, removeCopies === true, duplicateLinesToKeep(parsed?.duplicates ?? null, computed)),
         'utf8'
       )
     )
@@ -870,7 +913,7 @@ export async function saveTheme(drive: Drive, name: string | null): Promise<Hand
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name, parsed?.helpLevel ?? null), 'utf8')
+      Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name, parsed?.helpLevel ?? null, false, parsed?.duplicates ?? null), 'utf8')
     )
   })
 }
@@ -1261,7 +1304,7 @@ export async function saveConsoleMenu(drive: Drive, hidden: unknown, sort: unkno
       studio,
       SETTINGS,
       Buffer.from(
-        formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }, undefined, parsed.theme, parsed.helpLevel),
+        formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }, undefined, parsed.theme, parsed.helpLevel, false, parsed.duplicates),
         'utf8'
       )
     )

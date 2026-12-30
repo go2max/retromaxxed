@@ -3,6 +3,7 @@ import saveTypes from '../../data/save-types.json'
 import libSource from '../../handheld/awk/duplicate-lib.awk?raw'
 import groupsSource from '../../handheld/awk/duplicate-groups.awk?raw'
 import { allConsoles } from './consoles'
+import { ISO3_LANGUAGE_NAMES, LANGUAGE_CHOICES, LANGUAGE_CODES, LANGUAGE_NAMES_FULL } from './game-release'
 
 // The handheld's copy of the duplicate rules. The rules themselves stay in data/duplicate-rules.json, the consoles in
 // src/core/consoles.ts and the save types in data/save-types.json; this file writes them into the handheld app as awk
@@ -49,9 +50,11 @@ function unicodeMaps(): { lower: [string, string][]; fold: [string, string][] } 
  */
 export function duplicateTablesAwk(): string {
   const out: string[] = ['# Tables: written from data/duplicate-rules.json, src/core/consoles.ts and data/save-types.json.', 'BEGIN {']
-  rules.regionOrder.forEach((region, i) => {
-    out.push(`  RGN[${awkString(region.toLowerCase())}] = ${awkString(region)}; REGORD[${awkString(region)}] = ${i + 1}`)
-  })
+  for (const region of rules.regionOrder) out.push(`  RGN[${awkString(region.toLowerCase())}] = ${awkString(region)}`)
+  // Language names: two-letter codes as No-Intro writes them, full names, and three-letter translation codes.
+  for (const [code, name] of Object.entries(LANGUAGE_CODES)) out.push(`  LCODE[${awkString(code)}] = ${awkString(name)}`)
+  for (const [lower, name] of Object.entries(LANGUAGE_NAMES_FULL)) out.push(`  LFULL[${awkString(lower)}] = ${awkString(name)}`)
+  for (const [code, lower] of Object.entries(ISO3_LANGUAGE_NAMES)) out.push(`  ISO3[${awkString(code)}] = ${awkString(lower)}`)
   for (const [code, region] of Object.entries(rules.regionCodes)) out.push(`  CODE[${awkString(code)}] = ${awkString(region)}`)
   for (const code of rules.ignorableRegionCodes) out.push(`  ICODE[${awkString(code)}] = 1`)
   for (const language of rules.languages) out.push(`  LANG[${awkString(language.toLowerCase())}] = 1`)
@@ -68,6 +71,11 @@ export function duplicateTablesAwk(): string {
   for (const [ch, base] of maps.fold) out.push(`  FOLD[${awkString(ch)}] = ${awkString(base)}`)
   out.push('}', '')
   return out.join('\n') + libSource.replace(/\n+$/, '') + '\n'
+}
+
+/** The language names a person can choose, as the handheld's list (one shell array, written into the screens). */
+export function duplicateLanguagesShell(): string {
+  return `DUP_LANGUAGES=(${LANGUAGE_CHOICES.map((l) => `'${l.replace(/'/g, "'\\''")}'`).join(' ')})`
 }
 
 /** The grouping program: reads the index's "G" rows, writes the groups (see its header). */

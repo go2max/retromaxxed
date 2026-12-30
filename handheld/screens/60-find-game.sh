@@ -205,7 +205,7 @@ find_extras_file() {
   mkdir -p "$FS/dev/shm" 2>/dev/null
   : > "$ex"
   if [ "$(dup_setting one_per_game 0)" = 1 ] && [ -f "$CARD/find-index.tsv" ]; then
-    awk -F'\t' -v PREF="$(dup_setting region '')" "$DUP_TABLES_AWK"$'\n'"$DUP_GROUPS_AWK" "$CARD/find-index.tsv" 2>/dev/null |
+    awk -F'\t' -v PREF="$(dup_setting region '')" -v LPREF="$(dup_setting language '')" "$DUP_TABLES_AWK"$'\n'"$DUP_GROUPS_AWK" "$CARD/find-index.tsv" 2>/dev/null |
       awk -F'\t' '$1 == "X"' > "$ex"
   fi
   printf '%s' "$ex"

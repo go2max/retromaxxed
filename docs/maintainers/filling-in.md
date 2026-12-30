@@ -336,11 +336,14 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/65-find-duplicates.sh` | Bring back all … games? They show in the menu at the next start. |
 | `handheld/screens/65-find-duplicates.sh` | Bring back …? It shows in the menu at the next start. |
 | `handheld/screens/65-find-duplicates.sh` | The change could not be asked for. Nothing was changed. |
-| `handheld/screens/65-find-duplicates.sh` | Region first. The copy with this region is the one to keep. Default order is the list order (USA first). |
+| `handheld/screens/65-find-duplicates.sh` | Region first. The copy from this region is the one to keep. The computer's settings may have filled this in. |
+| `handheld/screens/65-find-duplicates.sh` | Language first. A copy whose name says this language is the one to keep. The computer's settings may have filled this in. |
+| `handheld/screens/65-find-duplicates.sh` | No preference |
 | `handheld/screens/65-find-duplicates.sh` | Copies of the same game, found by name and tags as on the computer. Put away hides a copy in the menu at the next start. Nothing is deleted. B goes back. |
 | `handheld/screens/65-find-duplicates.sh` | Find copies in all consoles |
 | `handheld/screens/65-find-duplicates.sh` | Find copies in one console |
 | `handheld/screens/65-find-duplicates.sh` | Region first: … |
+| `handheld/screens/65-find-duplicates.sh` | Language first: … |
 | `handheld/screens/65-find-duplicates.sh` | One per game in Find a game: $([ |
 | `handheld/screens/65-find-duplicates.sh` | = 1 ] && echo on || echo off) |
 | `handheld/screens/65-find-duplicates.sh` | Put away games (…) |

@@ -28,7 +28,8 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/plays-totals.jsonl` | game-end hook | older plays, folded into one line per game and root (the same path on two cards is two lines) |
 | `rk3326-studio/badges.txt`, `what-next.txt` | app | first line is the app's marker; never shown or picked |
 | `rk3326-studio/find-index.tsv` | Find a game screen | its list of games, for the search and the duplicates. Rebuilt only when a console folder or a gamelist changed; the first line is its marker. A game row has its size and a save flag ("-" for both when the name has a tab) |
-| `rk3326-studio/duplicates.conf` | Find duplicates screen | the region to keep first, and the "one per game" switch: `region=`, `one_per_game=` |
+| `rk3326-studio/duplicates.conf` | Find duplicates screen | the region and language to keep first (chosen on the handheld; an empty value is "no preference"), and the "one per game" switch: `region=`, `language=`, `one_per_game=` |
+| `rk3326-studio/settings.conf` (`region=`, `language=`) | written by the desktop | the region and language from this computer, used by Find duplicates when duplicates.conf has no answer. A value the lists do not have is ignored, and the handheld asks |
 | `rk3326-studio/duplicates-request.txt` | Find duplicates screen | copies to put away or bring back, one per line: `put` or `back`, root (`home` or `other`), folder, file. The start-up stage uses it, then removes the lines it did |
 | `rk3326-studio/duplicates-put-away.tsv` | start-up stage | the games this app hid: `P` lines (root, folder, file, time). Only a game that was not hidden before is here |
 | `rk3326-studio/duplicates-backup/` | start-up stage | a copy of a gamelist before the app changes it (newest 3 per folder) |
