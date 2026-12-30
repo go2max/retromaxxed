@@ -104,6 +104,8 @@ interface StoredRecord {
   guards?: string[]
   /** Records made by one job, shown as one History entry with one Undo. Only ever set when checked (see validateGroupTag). */
   group?: ChangeGroupTag
+  /** Set when an undo stopped part way. Such a record is never freeable; undo can be tried again. Absent on older records. */
+  undoStopped?: true
 }
 
 /**
@@ -534,6 +536,7 @@ function applyGroups(records: ChangeRecord[]): ChangeRecord[] {
   for (const r of records) if (r.group) byId.set(r.group.id, [...(byId.get(r.group.id) ?? []), r])
   const whole = new Set<string>()
   const partlyUndone = new Set<string>()
+  const stoppedGroups = new Set(records.filter((r) => r.group && r.undoStopped).map((r) => r.group!.id))
   for (const [id, parts] of byId) {
     if (!completeGroup(parts)) continue
     whole.add(id)
@@ -546,7 +549,7 @@ function applyGroups(records: ChangeRecord[]): ChangeRecord[] {
       return single
     }
     const state = partlyUndone.has(r.group.id) && r.state === 'done' ? 'interrupted' : r.state
-    return { ...r, state, freeable: false }
+    return { ...r, state, freeable: false, ...(stoppedGroups.has(r.group.id) ? { undoStopped: true } : {}) }
   })
 }
 
@@ -556,12 +559,16 @@ function newestFirst(a: { id: string; created: string }, b: { id: string; create
 }
 
 /** Every readable record on the card, with the root of the partition whose history folder holds it. Only reads. */
-async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecord; root: string }[]; unreadable: number } | null> {
+async function scanRecords(
+  drive: Drive
+): Promise<{ found: { record: StoredRecord; root: string }[]; unreadable: number; unreadableIds: string[]; unknownUnreadable: boolean } | null> {
   try {
     if (!checkDrive(drive).ok) return null
     const seen = new Set<string>()
     const found: { record: StoredRecord; root: string }[] = []
     let unreadable = 0
+    const unreadableIds: string[] = []
+    let unknownUnreadable = false
     let scanned = 0
     for (const partition of [...gamesPartitions(drive), ...bootPartitions(drive)]) {
       const root = partition.mountPath!
@@ -572,6 +579,7 @@ async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecor
         names = await readdir(dir)
       } catch {
         unreadable++
+        unknownUnreadable = true
         continue
       }
       for (const name of names) {
@@ -579,6 +587,7 @@ async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecor
         if (!match) continue
         if (scanned >= MAX_RECORDS) {
           unreadable++
+          unknownUnreadable = true
           break
         }
         scanned++
@@ -587,13 +596,14 @@ async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecor
         const record = await readRecordAt(join(dir, name), id)
         if (!record) {
           unreadable++
+          unreadableIds.push(id)
           continue
         }
         seen.add(id)
         found.push({ record, root })
       }
     }
-    return { found, unreadable }
+    return { found, unreadable, unreadableIds, unknownUnreadable }
   } catch {
     return null
   }
@@ -1117,7 +1127,8 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
   if (!record || !isObject(data)) return null
   // A damaged group tag is dropped, not the record: the record is still shown (and undone) as a single one.
   const group = validateGroupTag(data.group)
-  return group && groupable(record) ? { ...record, group } : record
+  const stopped = data.undoStopped === true && record.state !== 'undone' ? { undoStopped: true as const } : {}
+  return { ...record, ...stopped, ...(group && groupable(record) ? { group } : {}) }
 }
 
 function parseData(data: unknown, expectedId: string): StoredRecord | null {
@@ -1361,6 +1372,7 @@ function serialise(record: StoredRecord): string {
   data.steps = record.steps.map((s) => ({ from: s.from, to: s.to, bytes: s.bytes, modifiedMs: s.modifiedMs }))
   if (record.freeKept) data.freeKept = record.freeKept
   if (record.guard) data.guard = record.guard
+  if (record.undoStopped) data.undoStopped = true
   if (record.kind === 'edit') data.edits = record.edits
   if (record.kind === 'rename') {
     data.renames = record.renames
@@ -1411,7 +1423,8 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
             : record.steps.reduce((sum, s) => sum + s.bytes, 0),
     state: record.state === 'running' ? 'interrupted' : record.state,
     ...(isAddKind(record.kind) || record.kind === 'bulk' ? { removes: true } : {}),
-    freeable: record.kind === undefined && (record.state === 'done' || record.state === 'freeing'),
+    freeable: record.kind === undefined && !record.undoStopped && (record.state === 'done' || record.state === 'freeing'),
+    ...(record.undoStopped ? { undoStopped: true } : {}),
     ...(record.group ? { group: record.group } : {})
   }
 }
@@ -1874,6 +1887,8 @@ async function runEdits(
 
   // 4: keep originals, then write each new file. Stop at the first problem.
   const applied: { step: EditStep; original: Buffer | null }[] = []
+  // Files this change wrote beside the record (saved originals). Removed with the record when the change is rolled back.
+  const wrote: string[] = []
   let failure: ChangeFailure | null = null
   for (let i = 0; i < edits.length; i++) {
     const e = edits[i]!
@@ -1883,8 +1898,9 @@ async function runEdits(
       await checkRoot(root)
       if (original) {
         await ensureDirs(root, step.copy!.split('/').slice(0, -1), created)
+        wrote.push(step.copy!)
         await writeFileAtomic(root, step.copy!, original, false, created)
-        await keepFirstOriginal(root, e.path, original)
+        await keepFirstOriginal(root, e.path, original, wrote)
       }
       applied.push({ step, original })
       if (original === null && options.cheats === true) await ensureDirs(root, e.path.split('/').slice(0, -1), created)
@@ -1929,6 +1945,8 @@ async function runEdits(
   } catch (error) {
     if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure }
   }
+  // The record is gone, so the copies written for it are removed too (an absent file is fine).
+  for (const rel of wrote) await unlink(absOf(root, rel)).catch(() => {})
   await removeCreated(root, created)
   return failed(failure)
 }
@@ -2038,10 +2056,11 @@ export async function applyPictureResize(
 }
 
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */
-async function keepFirstOriginal(root: string, rel: string, original: Buffer): Promise<void> {
+async function keepFirstOriginal(root: string, rel: string, original: Buffer, wrote: string[]): Promise<void> {
   const keep = `${STUDIO}/originals/${rel}`
   if ((await entryAt(root, keep)) !== null) return
   await ensureDirs(root, keep.split('/').slice(0, -1), [])
+  wrote.push(keep)
   await writeFileAtomic(root, keep, original, false, [])
 }
 
@@ -2806,6 +2825,11 @@ async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgres
       left.push({ path: pathOfRecord(part), reason: 'This part was freed, so it can\'t be put back.' })
       continue
     }
+    const clash = await laterClash(root, part, scan)
+    if (clash) {
+      left.push(clash)
+      continue
+    }
     const reason = await checkUndoable(root, part).catch(() => MOVE_FAILED)
     if (reason !== null) left.push({ path: pathOfRecord(part), reason })
   }
@@ -2925,6 +2949,54 @@ async function findRecord(
   return record ? { root: found[0]!.root, record } : { reason: 'other' }
 }
 
+/** The paths a record changes, as the card names them. Null when a bulk list can't be read. */
+async function changedPaths(root: string, record: StoredRecord): Promise<string[] | null> {
+  const out: string[] = []
+  for (const step of [...record.steps, ...(record.renames ?? [])]) out.push(step.from, step.to)
+  for (const e of record.edits ?? []) out.push(e.path)
+  for (const a of record.added ?? []) out.push(a.path)
+  for (const p of record.planned ?? []) out.push(p.path)
+  for (const save of record.saves ?? []) out.push(save.path)
+  if (record.kind === 'bulk') {
+    const files = await readBulkList(root, record).catch(() => null)
+    if (files === null) return null
+    for (const f of files) out.push(f.path)
+  }
+  return out
+}
+
+function dayOf(record: StoredRecord): string {
+  const when = new Date(record.created)
+  return Number.isNaN(when.getTime()) ? 'an unknown day' : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+/**
+ * The reason `record` can't be undone yet, or null. A later change that is not undone and touched one of the same paths
+ * (moved from or to, edited, added, saved) must be undone first. A later record that can't be read also refuses.
+ * Parts of one group are not checked against each other. Reads only.
+ */
+async function laterClash(root: string, record: StoredRecord, scan: { found: { record: StoredRecord; root: string }[]; unknownUnreadable: boolean; unreadableIds: string[] }): Promise<{ path: string; reason: string } | null> {
+  const here = pathOfRecord(record)
+  const unreadable = { path: here, reason: "A later change on this card can't be read, so nothing was put back. Look at the card before undoing." }
+  if (scan.unknownUnreadable || scan.unreadableIds.some((id) => id > record.id)) return unreadable
+  const mine = await changedPaths(root, record)
+  if (mine === null) return { path: here, reason: "This change's bulk list can't be read, so nothing was put back." }
+  const mineKeys = new Set(mine.map((p) => p.toLowerCase()))
+  for (const other of scan.found) {
+    const later = other.record
+    if (later.id === record.id || later.state === 'undone') continue
+    if (!(newestFirst(later, record) < 0)) continue
+    if (record.group && later.group?.id === record.group.id) continue
+    const theirs = await changedPaths(other.root, later)
+    if (theirs === null) return unreadable
+    const hit = theirs.find((p) => mineKeys.has(p.toLowerCase()))
+    if (hit !== undefined) {
+      return { path: here, reason: `Undo "${later.title}" from ${dayOf(later)} first, because it also changed ${hit}.` }
+    }
+  }
+  return null
+}
+
 async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promise<UndoOutcome> {
   const failed = (reason: ChangeFailure): UndoOutcome => ({ status: 'failed', reason })
   const found = await findRecord(drive, id).catch((): { reason: ChangeFailure } => ({ reason: 'other' }))
@@ -2934,6 +3006,23 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   // Freed files were deleted on purpose, and a stopped free can't be put back part way: both are refused, with the reason.
   if (record.state === 'freed') return failed('freed')
   if (record.state === 'freeing') return failed('freeing')
+  // Nothing is touched while a later change that is not undone changed one of the same paths, or can't be read.
+  const scan = await scanRecords(drive)
+  if (!scan) return failed('other')
+  const clash = await laterClash(root, record, scan)
+  if (clash) return { status: 'partial', files: 0, left: [clash] }
+  const outcome = await undoRecord(root, record, onProgress)
+  // An undo that put files back and then stopped is marked, so free up never treats its leftovers as spare copies.
+  // A refusal before anything moved is not marked.
+  if (outcome.status === 'partial' && outcome.files > 0 && record.undoStopped !== true) {
+    await writeRecord(root, { ...record, undoStopped: true }, []).catch(() => {})
+  }
+  return outcome
+}
+
+/** Puts one record back. Only called by runUndo, after its checks. */
+async function undoRecord(root: string, record: StoredRecord, onProgress: OnProgress): Promise<UndoOutcome> {
+  const failed = (reason: ChangeFailure): UndoOutcome => ({ status: 'failed', reason })
   if (record.kind === 'bulk') return runUndoBulk(root, record, onProgress)
   if (record.kind === 'edit') return runUndoEdits(root, record, onProgress)
   if (record.kind === 'rename') return runUndoRename(root, record, onProgress)
@@ -3689,7 +3778,7 @@ const MAX_ARCHIVE_ENTRIES = 20000
 
 /** Why a change can't be freed at all, or null when it can (done, or stopped part way while freeing). */
 function freeRefusalFor(record: StoredRecord): ChangeFailure | null {
-  if (record.kind !== undefined) return 'not-freeable'
+  if (record.kind !== undefined || record.undoStopped) return 'not-freeable'
   if (record.state === 'freed') return 'freed'
   if (record.state === 'freeing' || record.state === 'done') return null
   return 'not-freeable'
@@ -3704,17 +3793,39 @@ function freeKeepReason(step: MoveStep): string | null {
 }
 
 interface JudgedFree {
-  /** Files that may be deleted now: each is a plain file of the recorded size. */
+  /** Files that may be deleted now: a plain file of the recorded size and time, and its old place holds the same file. */
   remove: MoveStep[]
+  /** Files whose old place is empty or holds something else: only copies, deleted only when the person confirms them. */
+  onlyCopies: MoveStep[]
   /** Everything that stays, with the reason. */
   kept: FreeKept[]
+}
+
+/**
+ * What is at a set-aside file's old place: 'empty', 'same' (the same plain file, by size and time, as the record says was
+ * moved), or 'other' (something else). Reads only.
+ */
+async function oldPlaceState(root: string, step: MoveStep): Promise<'empty' | 'same' | 'other'> {
+  const info = await lstatOrNull(absOf(root, step.from)).catch(() => null)
+  if (info === null) return 'empty'
+  return info.isFile() && info.size === step.bytes && Math.abs(info.mtimeMs - step.modifiedMs) <= MTIME_TOLERANCE_MS ? 'same' : 'other'
 }
 
 /** Sorts a record's archived files into delete and keep. Only reads, and never follows a link. */
 async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree> {
   const remove: MoveStep[] = []
+  const onlyCopies: MoveStep[] = []
   const kept: FreeKept[] = []
   const prefix = `${STUDIO}/archive/${record.id}/`
+  // A record without the stopped mark is in a mixed state when some files are back at their old place while others are
+  // still in the archive. Then the archive copies are only copies, and the person confirms them. A plain set-aside is not.
+  let placed = false
+  let archived = false
+  for (const step of record.steps) {
+    if ((await lstatOrNull(absOf(root, step.from)).catch(() => null)) !== null) placed = true
+    if ((await lstatOrNull(absOf(root, step.to)).catch(() => null)) !== null) archived = true
+  }
+  const mixed = placed && archived
   for (const step of record.steps) {
     const name = baseName(step.from)
     const why = freeKeepReason(step)
@@ -3736,10 +3847,13 @@ async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree
         kept.push({ path: step.from, reason: `${name} is no longer in the archive, so there is nothing to free.` })
       } else if (info.isSymbolicLink() || !info.isFile()) {
         kept.push({ path: step.from, reason: `${name} is not a plain file, so it stays.` })
-      } else if (info.size !== step.bytes) {
+      } else if (info.size !== step.bytes || Math.abs(info.mtimeMs - step.modifiedMs) > MTIME_TOLERANCE_MS) {
         kept.push({ path: step.from, reason: `${name} has changed since it was set aside, so it stays.` })
       } else {
-        remove.push(step)
+        const place = await oldPlaceState(root, step)
+        if (place === 'same') remove.push(step)
+        else if (place === 'other' || mixed) onlyCopies.push(step)
+        else remove.push(step)
       }
     } catch {
       // A folder that is a link, or a read that failed: say so, and keep the file. Never guess that it is gone.
@@ -3747,7 +3861,7 @@ async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree
     }
   }
   kept.push(...(await unlistedInArchive(root, record)))
-  return { remove, kept }
+  return { remove, onlyCopies, kept }
 }
 
 /** Files in the change's archive folder that its record doesn't list. They stay, and are named. Links are not followed. */
@@ -3790,9 +3904,11 @@ export async function planFreeSpace(drive: Drive, changeId: string): Promise<Fre
       changeId,
       title: found.record.title,
       files,
-      bytes: files.reduce((sum, f) => sum + f.bytes, 0),
+      // Everything freeing would remove, the only copies included once they are confirmed.
+      bytes: [...files, ...judged.onlyCopies.map((s) => ({ path: s.from, bytes: s.bytes }))].reduce((sum, f) => sum + f.bytes, 0),
       kept: judged.kept,
-      resuming: found.record.state === 'freeing'
+      resuming: found.record.state === 'freeing',
+      onlyCopies: judged.onlyCopies.map((s) => ({ path: s.from, bytes: s.bytes }))
     }
     return { status: 'ok', preview }
   } catch {
@@ -3807,11 +3923,17 @@ export async function planFreeSpace(drive: Drive, changeId: string): Promise<Fre
 export async function freeSpace(drive: Drive, changeId: string, typed: unknown, onProgress: OnProgress = () => {}): Promise<FreeOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof changeId !== 'string' || !CHANGE_ID.test(changeId)) return { status: 'failed', reason: 'other' }
-  if (typed !== 'DELETE') return { status: 'failed', reason: 'not-confirmed' }
-  return exclusive<FreeOutcome>(drive, () => runFree(drive, changeId, onProgress), { status: 'failed', reason: 'other' }, { history: true })
+  // "DELETE" removes the files that are plainly spare. Only copies are removed when the same word comes with the exact list shown.
+  let confirmed: string[] | null = null
+  if (typed !== 'DELETE') {
+    const list = isObject(typed) && typed.word === 'DELETE' && Array.isArray(typed.confirmed) ? typed.confirmed : null
+    if (list === null || list.length > MAX_STEPS || !list.every((p) => typeof p === 'string')) return { status: 'failed', reason: 'not-confirmed' }
+    confirmed = list as string[]
+  }
+  return exclusive<FreeOutcome>(drive, () => runFree(drive, changeId, onProgress, confirmed), { status: 'failed', reason: 'other' }, { history: true })
 }
 
-async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promise<FreeOutcome> {
+async function runFree(drive: Drive, id: string, onProgress: OnProgress, confirmed: string[] | null): Promise<FreeOutcome> {
   const failed = (reason: ChangeFailure): FreeOutcome => ({ status: 'failed', reason })
   const found = await findRecord(drive, id).catch((): { reason: ChangeFailure } => ({ reason: 'other' }))
   if ('reason' in found) return failed(found.reason)
@@ -3826,7 +3948,15 @@ async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promis
   } catch (error) {
     return failed(await failureOf(error, root))
   }
-  if (!resuming && judged.remove.length === 0) return { status: 'done', removed: [], bytes: 0, kept: judged.kept }
+  // The only copies go only when the confirmed list is exactly the list of them. Otherwise each one stays, and is named.
+  const needed = judged.onlyCopies.map((s) => s.from.toLowerCase())
+  const sameList = confirmed !== null && needed.length > 0 && confirmed.length === needed.length && needed.every((p) => confirmed.some((c) => c.toLowerCase() === p))
+  const deleting = sameList ? [...judged.remove, ...judged.onlyCopies] : judged.remove
+  const keptAtStart: FreeKept[] = [
+    ...judged.kept,
+    ...(sameList ? [] : judged.onlyCopies.map((s) => ({ path: s.from, reason: `${baseName(s.from)} is the only copy on the card, so it stays.` })))
+  ]
+  if (!resuming && deleting.length === 0) return { status: 'done', removed: [], bytes: 0, kept: keptAtStart }
 
   // First: the record says "freeing", synced, before any file is deleted.
   if (!resuming) {
@@ -3838,11 +3968,11 @@ async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promis
   }
 
   const removed: string[] = []
-  const kept = [...judged.kept]
+  const kept = keptAtStart
   let bytes = 0
   try {
-    for (let i = 0; i < judged.remove.length; i++) {
-      const step = judged.remove[i]!
+    for (let i = 0; i < deleting.length; i++) {
+      const step = deleting[i]!
       const result = await removeOne(root, record.id, step)
       if (result === 'removed') {
         removed.push(step.from)
@@ -3854,7 +3984,7 @@ async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promis
           reason: result === 'gone' ? `${name} is no longer in the archive, so there is nothing to free.` : `${name} has changed since it was set aside, so it stays.`
         })
       }
-      onProgress({ done: i + 1, total: judged.remove.length })
+      onProgress({ done: i + 1, total: deleting.length })
     }
   } catch (error) {
     // Stopped part way: what was removed stays removed, and the record stays "freeing" until it is finished.
@@ -3880,7 +4010,7 @@ async function removeOne(root: string, id: string, step: MoveStep): Promise<'rem
   if ((await ancestorState(root, step.to.split('/').slice(0, -1))) === 'missing') return 'gone'
   const info = await lstatOrNull(absOf(root, step.to))
   if (info === null) return 'gone'
-  if (info.isSymbolicLink() || !info.isFile() || info.size !== step.bytes) return 'changed'
+  if (info.isSymbolicLink() || !info.isFile() || info.size !== step.bytes || Math.abs(info.mtimeMs - step.modifiedMs) > MTIME_TOLERANCE_MS) return 'changed'
   try {
     await unlink(absOf(root, step.to))
   } catch (error) {

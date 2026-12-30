@@ -348,6 +348,8 @@ export interface ChangeRecord {
   removes?: boolean
   /** True for set-aside changes, the only kind whose files can be freed. */
   freeable?: boolean
+  /** True when an undo stopped part way: the change is not freeable, and undo can be tried again. */
+  undoStopped?: boolean
   /**
    * Set only when the whole group is on the card (every part present, checked when read). The parts are shown as one
    * History entry with this title, and one Undo (undoGroup) that puts all parts back.
@@ -372,6 +374,11 @@ export interface FreePreview {
   kept: FreeKept[]
   /** True when an earlier attempt stopped part way and this one finishes it. */
   resuming: boolean
+  /**
+   * Archived files whose old place on the card is empty or holds something else. They are deleted only when the
+   * person confirms exactly this list ("This is the only copy on the card of: ...").
+   */
+  onlyCopies: { path: string; bytes: number }[]
 }
 
 export type FreePreviewOutcome = { status: 'ok'; preview: FreePreview } | { status: 'failed'; reason: ChangeFailure }

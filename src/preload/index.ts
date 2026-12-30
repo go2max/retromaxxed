@@ -296,7 +296,7 @@ const api = {
   /** Freeing space: what would be deleted and what stays. Only reads. */
   freePreview: (id: string, changeId: string): Promise<FreePreviewOutcome | null> => ipcRenderer.invoke('changes:freePreview', id, changeId),
   /** Deletes the archive copies of one set-aside change. `typed` must be DELETE. */
-  freeChange: (id: string, changeId: string, typed: string): Promise<FreeOutcome | null> =>
+  freeChange: (id: string, changeId: string, typed: unknown): Promise<FreeOutcome | null> =>
     ipcRenderer.invoke('changes:free', id, changeId, typed),
   /** Progress for applying and undoing. Returns a function that stops listening. */
   onChangeProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
