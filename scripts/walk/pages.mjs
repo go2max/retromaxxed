@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(new URL('../..', import.meta.url).pathname)
 const base = resolve(process.argv[2] ?? join(root, '..', 'walk-pages-out'))
-const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup', 'history', 'handheld', 'start', 'startWrong']
+const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup', 'history', 'handheld', 'start', 'startWrong', 'pages6']
 const faults = []
 
 /** One line per step: "pass" or "FAIL" with what was seen. */
@@ -20,9 +20,9 @@ function step(name, ok, seen = '') {
 }
 
 /** A fresh app with its own settings, temp folder and sample card. Retries the launch, as check.mjs does. */
-async function openApp() {
+async function openApp({ dir = null, sample = true } = {}) {
   // Short name on purpose: Chrome's lock socket lives in the temp folder and Unix paths stop at 108 characters.
-  const outDir = join(base, 'r' + (Date.now() % 1000000))
+  const outDir = dir ?? join(base, 'r' + (Date.now() % 1000000))
   for (const d of ['', 'tmp', 'home', 'c']) mkdirSync(join(outDir, d), { recursive: true })
   let app
   for (let attempt = 1; !app; attempt++) {
@@ -51,9 +51,11 @@ async function openApp() {
   if (await dismiss.count()) await dismiss.first().click().catch(() => {})
   const fix = page.getByRole('button', { name: /Do it for me/ })
   if (await fix.count()) await fix.first().click()
-  await page.getByRole('button', { name: 'Try a sample card' }).click()
-  await page.getByRole('tab', { name: 'Overview' }).waitFor()
-  await page.waitForTimeout(600)
+  if (sample) {
+    await page.getByRole('button', { name: 'Try a sample card' }).click()
+    await page.getByRole('tab', { name: 'Overview' }).waitFor()
+    await page.waitForTimeout(600)
+  }
   return { app, page, errors, outDir }
 }
 
@@ -379,7 +381,61 @@ async function startWrong() {
   }
 }
 
-const GROUP_RUNNERS = { saves, backup, history, handheld, start, startWrong }
+/** Settings, Overview, Logs, Play, Hardware, Help search and the narrow window. */
+async function pages6() {
+  const { app, page, errors, outDir } = await openApp({ sample: false })
+  try {
+    // Settings: change each choice, then restart and see it is still set.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.waitForTimeout(700)
+    await page.getByRole('radio', { name: 'Let me decide' }).check(); await page.waitForTimeout(300)
+    await page.getByRole('radio', { name: 'Dark' }).check(); await page.waitForTimeout(300)
+    const updates = page.getByRole('switch', { name: 'Check for updates when the app starts' })
+    const updatesWas = await updates.isChecked()
+    await updates.click(); await page.waitForTimeout(400)
+    step('pages: settings show the choices just made', (await page.getByRole('radio', { name: 'Let me decide' }).isChecked()) && (await page.getByRole('radio', { name: 'Dark' }).isChecked()) && (await updates.isChecked()) !== updatesWas)
+    await app.close()
+    const again = await openApp({ dir: outDir, sample: false })
+    const p2 = again.page
+    await p2.getByRole('button', { name: 'Settings', exact: true }).click(); await p2.waitForTimeout(700)
+    step('pages: "Let me decide" is still set after a restart', await p2.getByRole('radio', { name: 'Let me decide' }).isChecked())
+    step('pages: "Dark" is still set after a restart', await p2.getByRole('radio', { name: 'Dark' }).isChecked())
+    const updatesNow = await p2.getByRole('switch', { name: 'Check for updates when the app starts' }).isChecked()
+    step('pages: the update check is still switched as set after a restart', updatesNow === !updatesWas, `it is ${updatesNow ? 'on' : 'off'} after the restart`)
+    await again.app.close()
+    // Overview on the sample card: copy the report. Logs, Play and Hardware render.
+    const run = await openApp()
+    const q = run.page
+    await q.getByRole('button', { name: 'Copy card report' }).click(); await q.waitForTimeout(1200)
+    step('pages: Copy card report says it was copied', /[Cc]opied/.test(await text(q)), 'no copied line')
+    for (const tab of ['Logs', 'Play', 'Hardware']) {
+      await q.getByRole('tab', { name: tab, exact: true }).click(); await q.waitForTimeout(900)
+      step(`pages: ${tab} shows its page`, (await text(q)).length > 200)
+    }
+    // Help search.
+    await q.getByRole('button', { name: 'Help', exact: true }).click(); await q.waitForTimeout(700)
+    await q.locator('input[placeholder^="For example"]').fill('copy'); await q.waitForTimeout(700)
+    step('pages: Help search for copy finds a page about copying games', (await q.getByRole('button', { name: /copy/i }).count()) > 0, 'no copy result')
+    await q.keyboard.press('Escape'); await q.waitForTimeout(400)
+    // Narrow window: nothing runs off the side at 640 px.
+    await q.setViewportSize({ width: 640, height: 800 }); await q.waitForTimeout(600)
+    await q.getByRole('button', { name: 'Start', exact: true }).click(); await q.waitForTimeout(500)
+    const wide = await q.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    step('pages: at 640 px nothing runs off the side', wide <= 0, `${wide}px wider than the window`)
+    await q.setViewportSize({ width: 1080, height: 900 }); await q.waitForTimeout(400)
+    await q.getByRole('button', { name: 'Sample card', exact: true }).click().catch(() => {}); await q.getByRole('tab', { name: 'Overview', exact: true }).click().catch(() => {})
+    await q.getByRole('button', { name: 'Eject', exact: true }).click(); await q.waitForTimeout(1200)
+    const ej = await text(q)
+    step('pages: Eject on the sample card does not say it is safe to take a card out', !/safe to take the card out/.test(ej), 'the window says "It\'s safe to take the card out" though no card was ejected')
+    step('pages: no error in the window', errors.length === 0, errors.join('; '))
+    await run.app.close()
+  } catch (e) {
+    step('pages: the steps ran to the end', false, String(e.message).replace(/\s+/g, ' ').slice(0, 300))
+    await page.screenshot({ path: join(outDir, 'pages6-fail.png') }).catch(() => {})
+    await app.close().catch(() => {})
+  }
+}
+
+const GROUP_RUNNERS = { saves, backup, history, handheld, start, startWrong, pages6 }
 for (const g of GROUPS) {
   if (!GROUP_RUNNERS[g]) { console.log(`unknown group ${g}`); faults.push(g); continue }
   console.log(`== ${g}`)
