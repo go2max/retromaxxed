@@ -33,7 +33,7 @@ function KeptCard({ row, onChanged }: { row: KeptRow; onChanged: () => void }) {
       <h2 id={headingId} tabIndex={-1}>
         {row.heading}
       </h2>
-      {row.kind === 'not-mine' && row.cardName && <p className="muted">Name on the card: {row.cardName}. It isn't in My cards.</p>}
+      {row.kind === 'not-mine' && row.cardName && <p className="muted">Its name was {row.cardName}.</p>}
       <p>{row.lastBackup ? `Last backup: ${whenWords(row.lastBackup)}` : 'No backup yet.'}</p>
       {row.backups > 0 && (
         <p>
@@ -100,7 +100,6 @@ function KeptCard({ row, onChanged }: { row: KeptRow; onChanged: () => void }) {
         </div>
       )}
 
-      <p className="muted kept-putback">{PUT_BACK_LINE}</p>
     </section>
   )
 }
@@ -126,7 +125,7 @@ export function KeptBackups({ onExit }: { onExit: () => void }) {
       <h1 id="kept-title" tabIndex={-1}>
         Backups on this computer
       </h1>
-      <p className="muted">These are the backups and kept saves of the cards in My cards. Looking here changes nothing.</p>
+      <p className="muted">Everything kept here from your cards, even when a card is broken or lost. Looking here changes nothing.</p>
 
       {report?.notes.map((text) => (
         <p className="callout" role="status" key={text}>
@@ -141,12 +140,14 @@ export function KeptBackups({ onExit }: { onExit: () => void }) {
       )}
       {!failed && report === null && <p>Reading…</p>}
 
-      {report && !report.noPlace && report.rows.length === 0 && (
+      {report && report.notes.length === 0 && report.rows.length === 0 && (
         <section className="kept-empty">
           <p>{EMPTY_WORDS.sentence}</p>
           <p>{EMPTY_WORDS.how}</p>
         </section>
       )}
+
+      {report && report.rows.length > 0 && <p className="muted kept-putback">{PUT_BACK_LINE}</p>}
 
       {report?.rows.map((row) => (
         <KeptCard key={row.id} row={row} onChanged={load} />

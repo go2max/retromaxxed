@@ -235,8 +235,8 @@ describe('the file on disk and the old reader', () => {
 describe('the put-back line', () => {
   it('says what putting back onto another card does, in two short sentences', () => {
     expect(PUT_BACK_LINE.split('. ').length).toBe(2)
-    expect(PUT_BACK_LINE).toMatch(/Saves go back to any card you put in/)
-    expect(PUT_BACK_LINE).toMatch(/Start-up files go back only to a card of the same size, or to another card after a second, clear confirmation/)
-    expect(PUT_BACK_LINE).not.toMatch(/put the card in, open it/)
+    expect(PUT_BACK_LINE).toMatch(/put any card in, open it, press Backup, then Put saves back/)
+    expect(PUT_BACK_LINE).toMatch(/for a card of another size the app asks a second time/)
+    expect(PUT_BACK_LINE).not.toMatch(/put the card in/)
   })
 })

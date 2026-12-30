@@ -201,13 +201,13 @@ export function recordsUnreadableWords(count: number): string {
 export function unmatchedWords(count: number): string | null {
   if (count === 0) return null
   return count === 1
-    ? "One backup file couldn't be read, so it is not shown under any card."
-    : `${count} backup files couldn't be read, so they are not shown under any card.`
+    ? "One backup file couldn't be read, so it is not in this list."
+    : `${count} backup files couldn't be read, so they are not in this list.`
 }
 
 /** How to get a backup back. Saves go to any card in the reader; start-up files are stricter. */
 export const PUT_BACK_LINE =
-  'Saves go back to any card you put in: open it, press Backup, then Put saves back. Start-up files go back only to a card of the same size, or to another card after a second, clear confirmation.'
+  'To get saves back, put any card in, open it, press Backup, then Put saves back. Start-up files belong to one card, so for a card of another size the app asks a second time.'
 
 /** The page when nothing is kept: one sentence and how to make the first backup. */
 export const EMPTY_WORDS = {
