@@ -21,6 +21,8 @@ If your saves have gone wrong, you can put them back from a backup you made. The
 
 **Put start-up files back** is a different button. It puts back the start-up files from a backup. Read [Black screen](black-screen.md) before you use it.
 
+The **Start-up files** page can also look for damaged start-up files and offer to put them back. It only offers copies made from this card. A missing or empty tool can be put back from a whole copy of the card that you choose; a tool that differs from the copy is only named.
+
 ## If nothing happens
 
 - **This backup holds no saves at all.** Choose another backup.

@@ -13,6 +13,12 @@ updates:
       npm-weekly:
         patterns:
           - "*"
+    ignore:
+      # The checks run on Node 22 and Electron 45 runs Node 24.24. @types/node 26 declares APIs
+      # (for example zlib.compressZstd, node:zip, node:quic) that neither of them has.
+      # Move this line when the checks and the Electron version both move.
+      - dependency-name: "@types/node"
+        versions: [">= 23.0.0"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

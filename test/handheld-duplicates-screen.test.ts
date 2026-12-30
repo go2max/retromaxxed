@@ -538,9 +538,9 @@ describe.skipIf(!linux)('the index that the duplicate groups read', () => {
     superGameCard(() => game('snes', 'Super Game (Japan).srm'))
     runApp(['menu:Find a game', 'cancel'])
     const rows = index().split('\n').filter((l) => l.startsWith('G\thome\tsnes\tSuper Game'))
-    expect(rows.find((l) => l.includes('(Japan).sfc'))!.split('\t').slice(5)).toEqual(['0', '1'])
-    expect(rows.find((l) => l.includes('(USA).sfc'))!.split('\t').slice(5)).toEqual(['0', '0'])
-    expect(index().split('\n')[0]).toBe('H\trk3326-studio-find\t3')
+    expect(rows.find((l) => l.includes('(Japan).sfc'))!.split('\t').slice(5, 7)).toEqual(['0', '1'])
+    expect(rows.find((l) => l.includes('(USA).sfc'))!.split('\t').slice(5, 7)).toEqual(['0', '0'])
+    expect(index().split('\n')[0]).toBe('H\trk3326-studio-find\t4')
   })
 
   it('a name with a tab is listed, but its size and save are unknown, so it is never grouped', () => {
@@ -550,7 +550,7 @@ describe.skipIf(!linux)('the index that the duplicate groups read', () => {
     runApp(['menu:Find a game', 'cancel'])
     const rows = index().split('\n').filter((l) => l.startsWith('G\thome\tsnes\tTab'))
     expect(rows).toHaveLength(2)
-    for (const row of rows) expect(row.endsWith('\t-\t-')).toBe(true)
+    for (const row of rows) expect(row.split('\t').slice(5, 7)).toEqual(['-', '-'])
     const r = runApp(['menu:Find duplicates', 'menu:Find copies in all consoles'])
     expect(texts(r).join('\n')).toContain('No copies of the same game were found.')
   })

@@ -10,13 +10,13 @@
  *   folder. So a file with no checked copy is only named, never offered.
  *
  * Parts of the card: the start-up part (BOOT) and the games part, where the tools are. Only the start-up part is
- * compared with a copy. The tools folder is looked at for its presence only. The Linux part is only reported.
+ * compared with a copy. The expected tool files (expected-tools.ts) are named: present, missing or cut off. Never
+ * offered. The Linux part is only reported.
  */
-import { lstat } from 'node:fs/promises'
-import { join } from 'node:path'
 import { listBackups, readBackupIdentity } from './backup'
 import { bootPartitions } from './changes'
 import { planBootRestore, type BootRestorePreview } from './boot-restore'
+import { checkExpectedTools, type ToolLine } from './expected-tools'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
 import { fingerprintOf, fingerprintOfSizes } from './save-vault'
@@ -46,6 +46,8 @@ export interface RepairReport {
   offers: RepairOffer[]
   /** Files the copy has, that the restore won't put back, with the reason. */
   named: RepairNamed[]
+  /** The expected tool files, each with its state. Never offered: the app keeps no checked copy of tools. */
+  tools: ToolLine[]
   /** Plain sentences, in the order they should be read. */
   notes: string[]
 }
@@ -97,13 +99,10 @@ function linuxNote(drive: Drive): string | null {
   return `${closed.length === 1 ? 'One part of the card' : `${closed.length} parts of the card`} can't be opened from this computer, most likely the Linux part. It is only reported here, and nothing on it is checked or changed.`
 }
 
-/** Says whether the tools folder is there. The app keeps no checked copy of it, so nothing in it is offered. */
-async function toolsNote(drive: Drive): Promise<string> {
-  const games = gamesPartitions(drive)
-  const root = games.length === 1 ? games[0]!.mountPath : null
-  if (!root) return 'The games part is not open on this computer, so the tools folder was not looked at.'
-  const info = await lstat(join(root, 'tools')).catch(() => null)
-  if (info === null) return 'There is no tools folder on the games part. The app keeps no checked copy of tools, so none is put back.'
+/** Says what the tools part of the report means, in one sentence. */
+function toolsNote(lines: ToolLine[], gamesOpen: boolean): string {
+  if (!gamesOpen) return 'The games part is not open on this computer, so the tools folder was not looked at.'
+  if (lines.length === 0) return 'The app is not on this card, so no tool file is expected here.'
   return 'The app keeps no checked copy of the tools folder, so a missing or damaged tool is only named. It is not offered for restore.'
 }
 
@@ -115,14 +114,17 @@ export async function planRepair(drive: Drive, vault: string): Promise<RepairRep
   const notes: string[] = []
   const linux = linuxNote(drive)
   if (linux) notes.push(linux)
-  const empty = (): RepairReport => ({ copy: null, planId: null, offers: [], named: [], notes })
-  if (!checkDrive(drive).ok) return empty()
+  const safe = checkDrive(drive).ok
+  // All the reading of the tools folder comes first; the notes are written after it.
+  const games = safe ? gamesPartitions(drive) : []
+  const tools = safe && games.length === 1 ? await checkExpectedTools(games[0]!.mountPath!) : []
+  notes.push(toolsNote(tools, games.length === 1))
+  const empty = (): RepairReport => ({ copy: null, planId: null, offers: [], named: [], tools, notes })
+  if (!safe) return empty()
   if (bootPartitions(drive).length !== 1) {
     notes.push('The start-up part is not open on this computer, so no start-up file was compared.')
-    notes.push(await toolsNote(drive))
     return empty()
   }
-  notes.push(await toolsNote(drive))
 
   const copies = await sameCardCopies(drive, vault)
   if (copies.length === 0) {
@@ -145,7 +147,7 @@ export async function planRepair(drive: Drive, vault: string): Promise<RepairRep
           ? `The screen file in ${when(copy.created)} is not the same as this card's, so nothing is offered from it.`
           : `This card has no screen file to compare with ${when(copy.created)}, so nothing is offered from it.`
       )
-      return { copy: { name: copy.name, created: copy.created }, planId: null, offers: [], named: named(preview), notes }
+      return { copy: { name: copy.name, created: copy.created }, planId: null, offers: [], named: named(preview), tools, notes }
     }
     const offers = offersFrom(preview)
     if (offers.length === 0) notes.push(`The start-up files match ${when(copy.created)}. Nothing is offered.`)
@@ -154,6 +156,7 @@ export async function planRepair(drive: Drive, vault: string): Promise<RepairRep
       planId: offers.length > 0 ? preview.planId : null,
       offers,
       named: named(preview),
+      tools,
       notes
     }
   }

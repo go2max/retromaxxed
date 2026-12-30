@@ -18,7 +18,7 @@
       },
       {
         "type": "p",
-        "text": "2. Open the Tools tab, then Copy saves over Wi-Fi, in the Handheld group. If the handheld reported its address on the card, the box is filled in. Otherwise type its address."
+        "text": "2. Open the Tools tab, then Saves and games over Wi-Fi, in the Handheld group. Copy saves is the first part. If the handheld reported its address on the card, the box is filled in. Otherwise type its address."
       },
       {
         "type": "p",
@@ -31,6 +31,55 @@
       {
         "type": "p",
         "text": "Each copy is kept, so an older save can still be found. Empty saves and saves much smaller than their last copy are not copied over an older one. Nothing is deleted."
+      }
+    ],
+    "where": "handheld-wifi-saves",
+    "links": [
+      "ssh",
+      "handheld-app-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-send-games-over-wifi",
+    "kind": "job",
+    "title": "How do I send games to the handheld over Wi-Fi?",
+    "also": [
+      "send games wifi",
+      "copy games over network",
+      "games without the card",
+      "add games over wi-fi"
+    ],
+    "short": "Pick a games folder, pick the files, check the list, then send. A file is never replaced, and the card is not changed.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Turn on Let this computer connect once, so this computer is paired with the handheld. Turn the handheld on and join your Wi-Fi."
+      },
+      {
+        "type": "p",
+        "text": "2. Open the Tools tab, then Saves and games over Wi-Fi, in the Handheld group. Choose Send games."
+      },
+      {
+        "type": "p",
+        "text": "3. Press Look at the handheld. Choose the games folder. Each one shows how much room is free. The app first checks that the handheld is the one this computer is paired with."
+      },
+      {
+        "type": "p",
+        "text": "4. Press Choose files to send and pick the games. If the app is not sure which console a file type is for, it asks you to choose one."
+      },
+      {
+        "type": "p",
+        "text": "5. Read the list. Files that cannot be sent say why. Press Send to the handheld. Stop ends the send."
+      },
+      {
+        "type": "p",
+        "text": "Each file is first sent under a hidden name, checked on the handheld, and only then put in place. A file is never replaced. A game with a sheet file shows only when all its files are there. If the connection drops, nothing half sent is left visible. The next send removes the hidden names it left."
+      },
+      {
+        "type": "p",
+        "text": "Sending is slow over Wi-Fi, and a big game can take a long time. The handheld’s menu finds new games when it next starts. gamelist.xml is not changed."
       }
     ],
     "where": "handheld-wifi-saves",

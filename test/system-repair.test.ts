@@ -160,10 +160,11 @@ describe('start-up files: offers from this card\'s own checked copy', () => {
 
   it('names a missing tools folder and offers nothing for tools', async () => {
     await backupOf('good.zip', goodCopy())
+    await mkdir(join(games, 'rk3326-studio'), { recursive: true })
     await rm(join(games, 'tools'), { recursive: true })
     const report = await planRepair(drive, vault)
     expect(report.offers).toEqual([])
-    expect(report.notes.join(' ')).toContain('no tools folder')
+    expect(report.tools).toEqual([expect.objectContaining({ name: 'RK3326 Studio.sh', state: 'missing' })])
   })
 
   it('says a part of the card that cannot be opened is only reported', async () => {
@@ -181,5 +182,84 @@ describe('start-up files: offers from this card\'s own checked copy', () => {
     const outcome = await applyBootRestore(drive, report.planId!, { secondConfirm: false })
     expect(outcome).toEqual({ status: 'failed', reason: 'changed-since-preview' })
     expect(await readFile(join(boot, 'boot.ini'), 'utf8')).toBe('changed again after the preview')
+  })
+})
+
+describe('start-up files and tools: what is offered and what is only named (issue #386)', () => {
+  const HELPER = 'RK3326 Studio.sh'
+
+  /** The app's own folder is on the card, so the helper is expected in the tools folder. */
+  async function withAppFolder(): Promise<void> {
+    await mkdir(join(games, 'rk3326-studio'), { recursive: true })
+  }
+
+  it('names a cut-off (empty) tool and offers nothing; the file is left as it is', async () => {
+    await backupOf('good.zip', goodCopy())
+    await withAppFolder()
+    await put(join(games, 'tools'), HELPER, '')
+    const report = await planRepair(drive, vault)
+    expect(report.tools).toEqual([expect.objectContaining({ name: HELPER, state: 'cut-off' })])
+    expect(report.offers).toEqual([])
+    expect(report.planId).toBeNull()
+    expect((await readFile(join(games, 'tools', HELPER))).length).toBe(0)
+  })
+
+  it('names a tool that is all zeros as cut off', async () => {
+    await withAppFolder()
+    await put(join(games, 'tools'), HELPER, Buffer.alloc(5000))
+    const report = await planRepair(drive, vault)
+    expect(report.tools[0]).toEqual(expect.objectContaining({ state: 'cut-off' }))
+  })
+
+  it('names a missing tool and offers nothing when the copy holds no tools', async () => {
+    await backupOf('good.zip', goodCopy())
+    await withAppFolder()
+    const report = await planRepair(drive, vault)
+    expect(report.tools).toEqual([expect.objectContaining({ name: HELPER, state: 'missing' })])
+    expect(report.offers).toEqual([])
+  })
+
+  it('reports a healthy tool as present, not compared', async () => {
+    await withAppFolder()
+    await put(join(games, 'tools'), HELPER, '#!/bin/sh\necho studio\n')
+    const report = await planRepair(drive, vault)
+    expect(report.tools[0]).toEqual(expect.objectContaining({ state: 'present' }))
+  })
+
+  it('never says "present" for a tool it could not read: a folder with the tool name is unreadable', async () => {
+    await withAppFolder()
+    await mkdir(join(games, 'tools', HELPER), { recursive: true })
+    const report = await planRepair(drive, vault)
+    expect(report.tools[0]).toEqual(expect.objectContaining({ state: 'unreadable' }))
+  })
+
+  it('expects no tool file when the app folder is not on the card', async () => {
+    const report = await planRepair(drive, vault)
+    expect(report.tools).toEqual([])
+    expect(report.notes.join(' ')).toContain('no tool file is expected')
+  })
+
+  it('offers to replace a cut-off (empty) boot.ini from this card\'s copy, and Undo gives back the same bytes', async () => {
+    await backupOf('good.zip', goodCopy())
+    await put(boot, 'boot.ini', Buffer.alloc(0))
+    const before = await bootFiles()
+    const report = await planRepair(drive, vault)
+    expect(report.offers.map((o) => [o.name, o.action])).toEqual([['boot.ini', 'replace']])
+    const outcome = await applyBootRestore(drive, report.planId!, { secondConfirm: false })
+    expect(outcome.status).toBe('done')
+    expect(await readFile(join(boot, 'boot.ini'))).toEqual(BOOT_INI)
+    const change = (await listChanges(drive))[0]!
+    await undoChange(drive, change.id)
+    expect(await bootFiles()).toEqual(before)
+  })
+
+  it('refuses to put back when the card was pulled in the middle of the offer', async () => {
+    await backupOf('good.zip', goodCopy())
+    await put(boot, 'boot.ini', BOOT_INI.subarray(0, 40))
+    const report = await planRepair(drive, vault)
+    const pulled: Drive = { ...drive, partitions: drive.partitions.map((p) => ({ ...p, size: (p.size ?? 0) + 4096 })) }
+    const outcome = await applyBootRestore(pulled, report.planId!, { secondConfirm: false })
+    expect(outcome).toEqual({ status: 'failed', reason: 'changed-since-preview' })
+    expect(await readFile(join(boot, 'boot.ini'))).toEqual(BOOT_INI.subarray(0, 40))
   })
 })

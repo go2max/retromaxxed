@@ -11,6 +11,7 @@ import { isThemeName } from './theme-name'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import { saveFollowFor } from './copy-save-check'
 import { gamesPartitions } from './scan'
+import { EXPECTED_TOOLS } from './expected-tools'
 import { checkDrive } from './safety'
 import { WriteNotProven, writeVerified } from './verified-write'
 import type {
@@ -79,7 +80,7 @@ interface StoredRecord {
   steps: MoveStep[]
   /** Freed records: what was kept in the archive folder, and why. */
   freeKept?: FreeKept[]
-  kind?: 'move' | 'save-move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'model' | 'bulk'
+  kind?: 'move' | 'save-move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'tools' | 'model' | 'bulk'
   /** "bulk" records: the list file beside this record (`<id>.list`), its SHA-256, file count and total bytes. */
   list?: { sha256: string; count: number; bytes: number }
   /** "occupied": a set-aside that undo refuses, before moving anything, while a different file sits in an old place. */
@@ -653,7 +654,7 @@ function finishedOf(record: StoredRecord, root: string): FinishedChange {
   } else if (record.kind === 'edit' || record.kind === 'rename') {
     for (const e of record.edits ?? []) take(e.path, e.newSha, e.newBytes)
     unhashed += (record.renames ?? []).length
-  } else if (record.kind === 'saves' || record.kind === 'boot') {
+  } else if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools') {
     for (const s of (record.saves ?? []).filter((x) => x.changed)) take(s.path, s.writtenSha, s.writtenBytes)
   } else {
     unhashed += record.steps.length
@@ -1192,10 +1193,10 @@ function parseData(data: unknown, expectedId: string): StoredRecord | null {
     if (saves === null) return null
     return { id: expectedId, title, created, state, steps: [], kind: 'saves', saves }
   }
-  if (data.kind === 'boot') {
-    const boot = validateBootSteps(expectedId, data.saves)
+  if (data.kind === 'boot' || data.kind === 'tools') {
+    const boot = validateBootSteps(expectedId, data.saves, data.kind === 'tools' ? toolRefusal : bootWriteRefusal)
     if (boot === null) return null
-    return { id: expectedId, title, created, state, steps: [], kind: 'boot', saves: boot }
+    return { id: expectedId, title, created, state, steps: [], kind: data.kind, saves: boot }
   }
   if (data.kind === 'model') {
     const model = validateModelSteps(expectedId, data.saves)
@@ -1387,7 +1388,7 @@ function serialise(record: StoredRecord): string {
   if (isAddKind(record.kind)) data.added = record.added
   if (record.kind === 'unpack' && record.guards?.length) data.guards = record.guards
   if (record.kind === 'unpack' && record.planned?.length) data.planned = record.planned
-  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'model') data.saves = record.saves
+  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'model') data.saves = record.saves
   if (record.kind === 'bulk') data.list = record.list
   if (record.group) data.group = record.group
   return JSON.stringify(data, null, 2) + '\n'
@@ -1397,7 +1398,7 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
   const edits = record.edits ?? []
   const added = record.added ?? []
   const saves = (record.saves ?? []).filter((s) => s.changed)
-  const savesKind = record.kind === 'saves' || record.kind === 'boot' || record.kind === 'model'
+  const savesKind = record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'model'
   return {
     id: record.id,
     title: record.title,
@@ -3117,7 +3118,7 @@ async function undoRecord(root: string, record: StoredRecord, onProgress: OnProg
     return runUndoAdded(root, record, onProgress)
   }
   if (isAddKind(record.kind)) return runUndoAdded(root, record, onProgress)
-  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'model') return runUndoSaves(root, record, onProgress)
+  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'model') return runUndoSaves(root, record, onProgress)
 
   // A set-aside is never put back over a different file now in its old place (a newer change put one there). Only
   // when both the old place and the set-aside copy are there is that clear. Checked first, so nothing moves.
@@ -3560,14 +3561,14 @@ export function bootWriteRefusal(rel: string): string | null {
   return bootRefusal(rel)
 }
 
-function validateBootSteps(id: string, raw: unknown): SaveStep[] | null {
+function validateBootSteps(id: string, raw: unknown, refusal: (rel: string) => string | null = bootWriteRefusal): SaveStep[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_BOOT_FILES) return null
   const seen = new Set<string>()
   const out: SaveStep[] = []
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, existed, beforeSha, beforeBytes, copy, writtenSha, writtenBytes, changed } = item
-    if (typeof path !== 'string' || bootWriteRefusal(path) !== null) return null
+    if (typeof path !== 'string' || refusal(path) !== null) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (typeof existed !== 'boolean' || typeof changed !== 'boolean') return null
@@ -3614,7 +3615,57 @@ export async function applyBootFiles(
 
 async function runApplyBoot(
   drive: Drive,
-  items: { path: string; sha256: string; data: Buffer }[],
+  items: { path: string; sha256: string; data: Buffer; expectBefore?: string | null }[],
+  reason: string,
+  onProgress: OnProgress,
+  signal: AbortSignal | undefined
+): Promise<ApplyOutcome> {
+  const boots = bootPartitions(drive)
+  if (boots.length !== 1) return { status: 'failed', reason: 'other' }
+  return runApplyStartUp(boots[0]!.mountPath!, 'boot', bootWriteRefusal, items, reason, onProgress, signal)
+}
+
+/** The tools this app may put back: the names in expected-tools.ts, inside the games partition's tools folder only. */
+export function toolRefusal(rel: string): string | null {
+  if (!isSafeRelative(rel) || isStudioPath(rel)) return "has a name this app can't write to"
+  if (!rel.startsWith('tools/') || rel.slice('tools/'.length).includes('/')) return 'is not a file in the tools folder'
+  if (!EXPECTED_TOOLS.some((t) => t.name === rel.slice('tools/'.length))) return 'is not one of the tools this app expects'
+  return null
+}
+
+/** Most tool files one change may write. */
+export const MAX_TOOL_FILES = 8
+
+/**
+ * Puts tool files back into the tools folder of the games partition, as one undoable change (kind "tools"). Only the
+ * names in expected-tools.ts. `expectBefore` is the checksum the card's file had when the preview was made (null when
+ * there was no file): if the file is different now, nothing is written. Each file is copied first, read back, compared.
+ */
+export async function applyToolFiles(
+  drive: Drive,
+  items: { path: string; sha256: string; data: Buffer; expectBefore: string | null }[],
+  reason: string,
+  onProgress: OnProgress = () => {},
+  signal?: AbortSignal
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  return exclusive(
+    drive,
+    async () => {
+      const games = gamesPartitions(drive)
+      if (games.length !== 1 || items.length > MAX_TOOL_FILES) return { status: 'failed' as const, reason: 'other' as const }
+      return runApplyStartUp(games[0]!.mountPath!, 'tools', toolRefusal, items, reason, onProgress, signal)
+    },
+    { status: 'failed', reason: 'other' }
+  )
+}
+
+/** Writes the given files under root as one change of the given kind. Shared by start-up files and tools. */
+async function runApplyStartUp(
+  root: string,
+  kind: 'boot' | 'tools',
+  refusal: (rel: string) => string | null,
+  items: { path: string; sha256: string; data: Buffer; expectBefore?: string | null }[],
   reason: string,
   onProgress: OnProgress,
   signal: AbortSignal | undefined
@@ -3622,12 +3673,10 @@ async function runApplyBoot(
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
   const title = titleText(reason)
   if (title === null) return failed('other')
-  const boots = bootPartitions(drive)
-  if (boots.length !== 1 || !Array.isArray(items) || items.length === 0 || items.length > MAX_BOOT_FILES) return failed('other')
-  const root = boots[0]!.mountPath!
+  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BOOT_FILES) return failed('other')
   const seen = new Set<string>()
   for (const item of items) {
-    if (bootWriteRefusal(item.path) !== null || !Buffer.isBuffer(item.data) || item.data.length > SAVE_MAX_FILE_BYTES) return failed('other')
+    if (refusal(item.path) !== null || !Buffer.isBuffer(item.data) || item.data.length > SAVE_MAX_FILE_BYTES) return failed('other')
     if (sha256Of(item.data) !== item.sha256 || seen.has(item.path.toLowerCase())) return failed('other')
     seen.add(item.path.toLowerCase())
   }
@@ -3651,6 +3700,7 @@ async function runApplyBoot(
         currents.set(w.path, current)
       }
       const beforeSha = current === null ? null : sha256Of(current)
+      if (w.expectBefore !== undefined && beforeSha !== w.expectBefore) throw new Stop('changed-since-preview')
       const changed = beforeSha !== w.sha256
       steps.push({
         path: w.path,
@@ -3666,7 +3716,7 @@ async function runApplyBoot(
     if (steps.every((s) => !s.changed)) return { status: 'done', changeId: id, files: 0 }
     const needed = steps.reduce((sum, s) => sum + (s.changed ? s.writtenBytes + s.beforeBytes : 0), 0) + ROOM_MARGIN_BYTES
     if (!(await roomOn(root, needed))) return failed('no-room')
-    const record: StoredRecord = { id, title, created: createdAt, state: 'running', steps: [], kind: 'boot', saves: steps }
+    const record: StoredRecord = { id, title, created: createdAt, state: 'running', steps: [], kind, saves: steps }
     if (Buffer.byteLength(serialise(record)) > MAX_RECORD_BYTES) throw new Stop('other')
     await writeRecord(root, record, created)
   } catch (error) {
@@ -3696,7 +3746,7 @@ async function runApplyBoot(
 
   if (failure === null) {
     try {
-      await writeRecord(root, { id, title, created: createdAt, state: 'done', steps: [], kind: 'boot', saves: steps }, created)
+      await writeRecord(root, { id, title, created: createdAt, state: 'done', steps: [], kind, saves: steps }, created)
     } catch (error) {
       return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
     }

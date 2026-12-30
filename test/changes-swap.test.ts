@@ -31,6 +31,7 @@ const WRITERS: Record<string, (d: Drive) => Promise<unknown>> = {
   applyThemeFiles: (d) => changes.applyThemeFiles(d, [], 'r'),
   applySaves: (d) => changes.applySaves(d, [], 'r'),
   applyBootFiles: (d) => changes.applyBootFiles(d, [], 'r'),
+  applyToolFiles: (d) => changes.applyToolFiles(d, [], 'r', () => {}),
   applyRename: (d) => changes.applyRename(d, { label: null, title: 't', moves: [], edits: [] }),
   applyCheatFile: (d) => changes.applyCheatFile(d, { label: null, title: 't', edit: pictureEdit() } as never),
   // The picture writers check the shape of their options first, so the options here have the right shape.

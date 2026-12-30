@@ -63,6 +63,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `ListParts.tsx` | (top level) | 1 checkbox | 66 | Typed by the person | Nothing is filled in yet |
 | `Logs.tsx` | (top level) | 2 text, 1 radio, 1 checkbox | 220, 230, 283, 286 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/SafeCheck.tsx` | tools | 3 checkbox (technical only) | 1 per kind | Nothing is filled in. In "Do it for me" all three kinds are checked, in order, and that is said in one line | Never filled in: "Let me decide" ticks which kinds to check, and the person ticks them |
+| `tools/start-up-check/tool.tsx` | tools | 1 checkbox ("This copy was made from this card.") | shown only when the copy's volume serial can't be compared | Nothing is filled in. The app never ticks it: the person ticks it, once for the plan, and only when the app can't tell the copy's card | Never filled in: the person must tick it; without the tick, Yes is refused |
 | `tools/deleted-recovery/tool.tsx` | tools | 1 checkbox per file found | 1 per file | Nothing is filled in. The person ticks each file to keep, and chooses the new folder the copies go into | Never filled in: every file is ticked by the person. |
 | `safe-files/SafeFilesSettings.tsx` | safe-files | 1 password text | 1 / — | Nothing is filled in. The key is typed once and never shown again | Always typed by the person. The app never fills in a key **Always asked** (password): no suggestion in either way. |
 | `SaveShare.tsx` | (top level) | 1 select, 1 checkbox, 6 text, 2 textarea / 1 checkbox, 6 text, 2 textarea | 372, 466, 484, 488, 507, 511, 515, 519, 538, 542 / 366, 384, 388, 407, 411, 415, 419, 438, 442 | The game on the card a shared save goes to: the one game with the same name (tags ignored). Shown with its reason and a Change button in "Do it for me"; the Change list has every game of that console. Typed by the person | No game with the name, or more than one: the app can't tell, so the list is open. In "Let me decide" the list is always open. Nothing is filled in yet **Always asked** (send): no suggestion in either way. |
@@ -73,6 +74,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `help-level/HelpLevelControl.tsx` | help-level | 1 radio | 18 | Typed by the person | Nothing is filled in yet |
 | `handheld/ConsoleMenu.tsx` | handheld | 2 checkbox, 1 radio | 158, 175, 199 | Typed by the person | Nothing is filled in yet |
 | `handheld/HandheldTab.tsx` | handheld | 4 checkbox, 7 text, 5 radio | 96, 102, 173, 186, 220, 238, 289, 298, 322, 374, 391, 408, 413, 432, 441, 528 | Time zone: this computer's zone, in both ways, when the card has no zone and the person has not chosen. Startup volume: the card's own value, shown only, never filled in. Clock: on by default in both ways, with the reason and Change, written only with Save; a card set to off stays off. | Clock and volume are never filled in here, and the zone is filled in only as described |
+| `handheld/ProjectFacts.tsx` | handheld | none (reads only; nothing is typed) | — | Nothing is filled in. The text shown is the file the handheld wrote, as it is | Nothing to fill in: the person copies it, and nothing is sent |
 | `handheld/ConsoleCores.tsx` | handheld | 1 checkbox, 2 selects | — | Emulator and core: the ones the handheld itself reported as set now, in both ways. Without a report nothing is shown | Which consoles change is always ticked by the person |
 | `handheld/ButtonLayouts.tsx` | handheld | 1 picture of the buttons, 2 radio buttons, 2 text fields, 1 select | — | The layout in effect: the game's own, the console's, or the normal one. Nothing is pre-filled except the console's name from the list | Which button does which job is always chosen by the person; "Back to normal" is always asked |
 | `handheld/Borders.tsx` | handheld | 1 select, 1 file picker, 1 set button, 1 off link | — | The console's border: whether one is set. Nothing is pre-filled | The picture is always chosen by the person; "Off" is always asked |
@@ -137,6 +139,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/ports/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `tools/retroachievements/tool.tsx` | tools | 1 text (name), 1 password | — | Nothing is filled in: the app has no source for the name | **Always asked** (password): it is typed each time, and the page says first that it lies readable on the card until the handheld has started once |
 | `tools/handheld-wifi-saves/tool.tsx` | tools | 1 text (address, optional) | — | The address the handheld reported on the card (read only) is filled in. The person can type another. Nothing is saved from it until Look at the saves finds the paired handheld | Never a guess: with no reported address the box stays empty and the person types it |
+| `tools/handheld-wifi-saves/games-part.tsx` | tools | 1 text (address, optional), 1 radio group (games folder), 1 select per file type (console) | The games folder is picked when the handheld has only one games folder (the other is not there). Nothing else is filled in | The person presses Send. The console for a file type is never guessed when more than one console uses it: the box says "Choose a console" until the person picks one |
 | `tools/ssh-switch/tool.tsx` | tools | 1 checkbox, 1 text (address) | — | Nothing is filled in. The address is typed; the switch is never on by default and is confirmed with a tick | Always typed or ticked by the person: turning it on opens the handheld to the network |
 | `tools/theme-video/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 
@@ -348,6 +351,9 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/65-find-duplicates.sh` | = 1 ] && echo on || echo off) |
 | `handheld/screens/65-find-duplicates.sh` | Put away games (…) |
 | `handheld/screens/65-find-duplicates.sh` | The games could not be read. Nothing was changed. |
+| `handheld/screens/55-facts.sh` | Facts for the project |
+| `handheld/screens/55-facts.sh` | The file is on the games card, in the RK3326 Studio folder. Open the desktop app to copy it. Nothing was sent. |
+| `handheld/screens/55-facts.sh` | The facts file couldn't be written to the card. Nothing was sent. Try again later. |
 
 ## Likely entry in lists (handheld)
 

@@ -1,0 +1,18 @@
+/* Facts for the project: plain text in a hairline box, space between the blocks. Both themes. */
+.project-facts .facts-lead { margin: 0.75rem 0 1.5rem; }
+.project-facts .facts-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  padding: 0.75rem;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  resize: vertical;
+  overflow: auto;
+}
+.project-facts .facts-actions { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; }
