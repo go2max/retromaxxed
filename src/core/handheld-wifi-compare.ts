@@ -83,7 +83,6 @@ export function isSaveState(rel: string): boolean {
 export const EMULATOR_PROCESSES: readonly string[] = [
   'retroarch',
   'ppsspp',
-  'ppsspp_sdl',
   'pcsx_rearmed',
   'mupen64plus',
   'drastic',
@@ -100,14 +99,29 @@ export const EMULATOR_PROCESSES: readonly string[] = [
   'duckstation'
 ]
 
-/** Reads `ps -o comm=` output. Idle only when names were listed and none is an emulator. Empty output is "unknown". */
+/**
+ * Lists every process of the handheld, one /proc/<id>/stat line each. Not `ps`: without extra options it only names the
+ * processes of the connection itself, and the options differ between systems. A process that ends meanwhile is left out.
+ */
+export const PROCESS_LIST = 'for p in /proc/[0-9]*; do IFS= read -r s 2>/dev/null < "$p/stat" && printf \'%s\\n\' "$s"; done; true'
+
+/**
+ * Is a game running? Reads the lines of PROCESS_LIST. "Running" when a process has the name of an emulator (names are cut
+ * to 15 characters, and builds add endings such as retroarch32), or when the menu has started a program of its own: it
+ * starts every game that way, also from an emulator not named here. "Idle" only for a whole list, one with process 1.
+ */
 export function runningFrom(text: string): 'idle' | 'running' | 'unknown' {
-  const names = text
-    .split('\n')
-    .map((line) => (line.trim().split('/').pop() ?? '').toLowerCase())
-    .filter((name) => name !== '')
-  if (names.length === 0) return 'unknown'
-  return names.some((name) => EMULATOR_PROCESSES.includes(name)) ? 'running' : 'idle'
+  const all: { id: number; parent: number; name: string }[] = []
+  for (const line of text.split('\n')) {
+    const m = /^(\d+) \((.*)\) (\S) (\d+) /.exec(line)
+    if (m && m[3] !== 'Z') all.push({ id: Number(m[1]), parent: Number(m[4]), name: m[2]!.toLowerCase() })
+  }
+  if (all.some((p) => EMULATOR_PROCESSES.some((e) => p.name.startsWith(e)))) return 'running'
+  // The menu is started by a script of the same name, so a menu below a menu is not a game.
+  const isMenu = (name: string) => name.startsWith('emulationstat')
+  const menus = new Set(all.filter((p) => isMenu(p.name)).map((p) => p.id))
+  if (all.some((p) => menus.has(p.parent) && !isMenu(p.name))) return 'running'
+  return all.some((p) => p.id === 1) ? 'idle' : 'unknown'
 }
 
 /* ---- The handheld side of a put: everything a put needs, and nothing else ---- */
@@ -176,7 +190,7 @@ export function sshWriteLink(configPath: string, roots: readonly string[] = HAND
   const base = (command: string, extra: string[] = []) => ['-F', configPath, '-o', 'BatchMode=yes', ...extra, 'handheld', command]
   return {
     async busy(signal) {
-      const out = await sshStream(base('ps -o comm= 2>/dev/null'), 64 * 1024, signal, CMD_TIMEOUT_MS)
+      const out = await sshStream(base(PROCESS_LIST), 256 * 1024, signal, CMD_TIMEOUT_MS)
       if (out.kind === 'stopped') return 'stopped'
       if (out.kind !== 'exit' || out.code === 255 || out.code === null) return 'link'
       return busyOfPs(out.code, out.data.toString('utf8'))
@@ -201,7 +215,8 @@ export function sshWriteLink(configPath: string, roots: readonly string[] = HAND
       const a = remote(root, from)
       const b = remote(root, to)
       // A folder or a link at the target is refused, never replaced. mv -f replaces only a plain file.
-      const command = `if test -d ${b} || test -L ${b}; then exit 18; fi; mv -f -- ${a} ${b}`
+      // The new bytes reach the card before the swap, and the swap before we say so: a handheld is often just switched off.
+      const command = `if test -d ${b} || test -L ${b}; then exit 18; fi; sync -- ${a} 2>/dev/null || sync; mv -f -- ${a} ${b} || exit 1; sync -- ${b} 2>/dev/null || sync`
       const out = await sshStream(base(command), 4096, signal, CMD_TIMEOUT_MS)
       if (out.kind === 'stopped') return 'stopped'
       if (out.kind !== 'exit' || out.code === 255 || out.code === null) return 'link'

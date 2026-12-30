@@ -143,12 +143,23 @@ describe('the four answers', () => {
 })
 
 describe('the game check', () => {
-  it('reads a process list: idle only when names were listed and none is an emulator', () => {
-    expect(runningFrom('bash\nsshd\n')).toBe('idle')
-    expect(runningFrom('bash\nretroarch\n')).toBe('running')
-    expect(runningFrom('/usr/bin/PPSSPP\n')).toBe('running')
+  const list = (...rows: [number, string, number, string?][]) => rows.map(([id, name, parent, state]) => `${id} (${name}) ${state ?? 'S'} ${parent} 1 1 0 -1`).join('\n') + '\n'
+  const quiet: [number, string, number][] = [[1, 'systemd', 0], [400, 'sshd', 1], [500, 'emulationstatio', 1], [501, 'emulationstatio', 500]]
+
+  it('the menu alone is idle', () => {
+    expect(runningFrom(list(...quiet))).toBe('idle')
+  })
+  it('knows emulators by the start of their name, whoever started them', () => {
+    for (const name of ['retroarch', 'retroarch32', 'PPSSPPSDL', 'mupen64plus']) expect(runningFrom(list(...quiet, [900, name, 1]))).toBe('running')
+  })
+  it('anything the menu has started counts as a game, also an unknown emulator or a port', () => {
+    expect(runningFrom(list(...quiet, [900, 'sh', 501], [901, 'my (odd) port', 900]))).toBe('running')
+    expect(runningFrom(list(...quiet, [900, 'sh', 501, 'Z']))).toBe('idle')
+  })
+  it('a list without process 1 is not a whole list: unknown', () => {
+    expect(runningFrom(list([400, 'sshd', 1], [410, 'sh', 400]))).toBe('unknown')
     expect(runningFrom('')).toBe('unknown')
-    expect(runningFrom('   \n\n')).toBe('unknown')
+    expect(runningFrom('not a list\n\n')).toBe('unknown')
   })
 })
 
@@ -538,7 +549,7 @@ describe.skipIf(!canRun)('over the real ssh links (local sshd)', () => {
     mkdirSync(bin)
     copyFileSync('/bin/sleep', join(bin, 'retroarch'))
     chmodSync(join(bin, 'retroarch'), 0o755)
-    runner = spawn(join(bin, 'retroarch'), ['30'], { stdio: 'ignore' })
+    runner = spawn(join(bin, 'retroarch'), ['30'], { stdio: 'ignore', detached: true }) // its own session, as the menu's games are
     await new Promise((r) => setTimeout(r, 300))
     expect(await write.busy(SIGNAL())).toBe('running')
     const refused = await compareGo({ vault, rows: look2.rows, choices: { [look2.rows[0]!.id]: 'computer' }, link: read, wl: write, signal: SIGNAL(), progress: () => {}, roots })
