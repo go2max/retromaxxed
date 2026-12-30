@@ -7,6 +7,7 @@ import { MATCH_SAVED_OPEN_ONCE_TEXT, MATCH_SAVED_TEXT } from '../../../core/cloc
 import { ConsoleMenu } from './ConsoleMenu'
 import { ConsoleCores } from './ConsoleCores'
 import { ButtonLayouts } from './ButtonLayouts'
+import { Borders } from './Borders'
 import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
 import { EFFECT_SETTINGS, EVERY_SETTING, SHAPE_SETTINGS, UI_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
@@ -958,6 +959,7 @@ export function HandheldTab({
       <ConsoleMenu driveId={driveId} />
       <ConsoleCores driveId={driveId} />
       <ButtonLayouts driveId={driveId} />
+      <Borders driveId={driveId} />
       <LastPlayed view={view} />
     </div>
   )

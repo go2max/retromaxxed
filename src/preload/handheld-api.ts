@@ -7,6 +7,7 @@ import type { MenuStats } from '../core/menu-counts'
 import type { ConsoleMenuStatus, SortChoice } from '../core/handheld'
 import type { ConsoleCoresRead, ConsoleCoresSave } from '../core/console-cores-card'
 import type { ButtonLayoutsRead, ButtonLayoutsSave } from '../core/button-layouts-card'
+import type { BordersRead, BorderSave } from '../core/border-card'
 import type { LayoutLine } from '../core/button-layouts'
 import type { KidGamesCount } from '../core/kid-mode'
 import type { BackupProgress, UndoOutcome } from '../core/types'
@@ -175,6 +176,14 @@ export const handheldApi = {
   /** Saves every button layout at once. `version` is the file's version from the last read. */
   saveButtonLayouts: (id: string, lines: LayoutLine[], version: string | null): Promise<ButtonLayoutsSave | Busy | null> =>
     ipcRenderer.invoke('handheld:layouts-save', id, lines, version),
+  /** Borders on the card, one per console. Only reads. */
+  readBorders: (id: string): Promise<BordersRead | null> => ipcRenderer.invoke('handheld:border-read', id),
+  /** Lets the person choose a PNG for one console. Returns its bytes when the picture passes the checks, else the reason. */
+  pickBorder: (id: string, core: string): Promise<{ status: 'ok'; png: Uint8Array } | { status: 'refused'; reason: string } | { status: 'cancelled' } | null> =>
+    ipcRenderer.invoke('handheld:border-pick', id, core),
+  /** Sets the border for a console (checked again here) or turns it off (`png` null). `version` is the list's from the last read. */
+  saveBorder: (id: string, core: string, png: Uint8Array | null, version: string | null): Promise<BorderSave | { status: 'failed'; reason: 'refused'; detail: string } | Busy | null> =>
+    ipcRenderer.invoke('handheld:border-save', id, core, png, version),
   /** Lets the person choose a picture. It is cropped and sized here, then copied onto the card. */
   pickPicture: (id: string): Promise<PictureOutcome | null> => ipcRenderer.invoke('handheld:pick-picture', id),
   /** Moves a background picture out of the helper's list. Nothing is deleted. */

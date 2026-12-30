@@ -331,6 +331,11 @@ allowed_entry() { # kind group a b c d
       case "$c" in -) ;; *) return 1 ;; esac
       ;;
     ovnew) is_override_file "$a" || return 1 ;;
+    bordnew)
+      is_border_file "$a" || return 1
+      case "$d" in ''|*[!0-9a-f]*) return 1 ;; esac
+      [ "${#d}" -eq 64 ] || return 1
+      ;;
     rmpnew)
       is_remap_file "$a" || return 1
       case "$d" in ''|*[!0-9a-f]*) return 1 ;; esac
@@ -341,6 +346,8 @@ allowed_entry() { # kind group a b c d
       case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
       if [ "$b" = video_shader ]; then
         shader_device_path_ok "$c" || return 1
+      elif [ "$b" = input_overlay ]; then
+        overlay_cfg_path_ok "$c" || return 1
       else
         case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
       fi
@@ -428,7 +435,7 @@ undo_entry() { # kind group a b c d
       # Removed only when nothing is left in it. A file with the person's own lines in it is kept.
       if [ -f "$a" ] && [ ! -L "$a" ] && ! grep -q '[^[:space:]]' "$a"; then rm -f -- "$a" || return 1; fi
       ;;
-    rmpnew)
+    rmpnew|bordnew)
       # Removed only while it still holds what the app wrote. A file the person changed is kept and reported.
       # A copy left by a power cut before the swap (the .rk3326-tmp file) goes too, when it is the one the app wrote.
       tmp="$a.rk3326-tmp"
@@ -1915,6 +1922,138 @@ apply_button_layouts_card() {
     done
   done
   return 0
+}
+
+# ---- Borders (set in the app): one PNG per console, copied to RetroArch's overlay folder, set in that console's override ----
+
+# The consoles the card may list, and the file stem for each on the card and on the handheld (src/core/border.ts).
+BORDER_LIST_FILE="$CARD/borders.txt"
+border_slug_of() {
+  case "$1" in
+    FCEUmm) printf '%s\n' fceumm ;;
+    Snes9x) printf '%s\n' snes9x ;;
+    Gambatte) printf '%s\n' gambatte ;;
+    "Genesis Plus GX") printf '%s\n' genesis_plus_gx ;;
+    *) return 1 ;;
+  esac
+}
+
+# The overlay .cfg the app writes. It must match src/core/border.ts (borderCfgText) exactly, or the card's copy is refused.
+border_cfg_text() { # slug
+  printf 'overlays = 1\noverlay0_overlay = "%s.png"\noverlay0_full_screen = true\noverlay0_descs = 0\n' "$1"
+}
+
+# A PNG of 640 by 480 pixels, at most 2 MB, that is a plain file (the signature and the IHDR size are read here).
+border_png_ok() { # file
+  local size
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  size=$(wc -c < "$1" | tr -d ' ') || return 1
+  [ "$size" -le 2097152 ] || return 1
+  [ "$(head -c 8 -- "$1" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || return 1
+  [ "$(od -An -tx1 -j16 -N8 -- "$1" | tr -d ' \n')" = 00000280000001e0 ] || return 1
+}
+
+# The overlay folder for one RetroArch folder: <config>/overlay/rk3326-studio, under /home/ark/.config/, not a link.
+border_dir() { # retroarch.cfg
+  local base="${1%/retroarch.cfg}"
+  case "$base" in "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
+  case "$base" in *..*) return 1 ;; esac
+  [ ! -L "$base/overlay" ] && [ ! -L "$base/overlay/rk3326-studio" ] || return 1
+  printf '%s\n' "$base/overlay/rk3326-studio"
+}
+
+# True for a file this app may copy into the overlay folder: <slug>.png or <slug>.cfg for one of the four consoles.
+is_border_file() {
+  local n
+  case "$1" in *..*) return 1 ;; esac
+  n=$(basename -- "$1")
+  case "$n" in fceumm.png|fceumm.cfg|snes9x.png|snes9x.cfg|gambatte.png|gambatte.cfg|genesis_plus_gx.png|genesis_plus_gx.cfg) ;; *) return 1 ;; esac
+  [ "$(basename -- "${1%/*}")" = rk3326-studio ] && [ "$(basename -- "${1%/*/*}")" = overlay ] || return 1
+  case "${1%/*/*/*}" in "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
+  [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && [ ! -L "${1%/*/*}" ]
+}
+
+# The overlay key the app sets: the .cfg in the handheld's own folder, named by the path RetroArch reads.
+overlay_cfg_path_ok() {
+  printf '%s' "$1" | grep -qE '^/home/ark/\.config/retroarch(32)?/overlay/rk3326-studio/(fceumm|snes9x|gambatte|genesis_plus_gx)\.cfg$'
+}
+
+# Copies one file from the card into the overlay folder and journals it first (with its checksum). A file already there
+# is never replaced: it is reported and left alone.
+border_copy() { # src dest group
+  local src="$1" dest="$2" group="$3" tmp sha
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    CHOICE_NOTES+=("Border: $(basename -- "$dest") is already in the overlay folder, so the border was not copied. It is left as it is.")
+    return 1
+  fi
+  is_border_file "$dest" || return 1
+  tmp="$dest.rk3326-tmp"
+  cp -- "$src" "$tmp" || { rm -f -- "$tmp"; return 1; }
+  flush "$tmp"
+  sha=$(file_sha "$tmp")
+  journal bordnew "$group" "$dest" - - "$sha" || { rm -f -- "$tmp"; return 1; }
+  mv -f -- "$tmp" "$dest" || { rm -f -- "$tmp"; return 1; }
+}
+
+# Applies borders.txt: every console listed gets its PNG and .cfg copied, and its override file gets the overlay keys.
+# A missing list takes back every border the app set. A damaged list or file changes nothing and says why.
+apply_borders() {
+  local line core slug rel cfg dir tag made f
+  local -a cores=()
+  if [ ! -e "$BORDER_LIST_FILE" ] && [ ! -L "$BORDER_LIST_FILE" ]; then
+    restore_matching 'border:*'
+    return 0
+  fi
+  if [ -L "$BORDER_LIST_FILE" ] || [ ! -f "$BORDER_LIST_FILE" ] || [ "$(wc -c < "$BORDER_LIST_FILE" | tr -d ' ')" -gt 1024 ]; then
+    CHOICE_NOTES+=("Borders: borders.txt is not a plain file this app reads, so nothing was changed.")
+    apply_borders_card_done
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    slug=$(border_slug_of "$line") || { CHOICE_NOTES+=("Borders: a console in borders.txt is not one this app takes, so nothing was changed."); apply_borders_card_done; return 0; }
+    rel="$CARD/border-$slug.png"
+    if ! border_png_ok "$rel" || [ -L "$CARD/border-$slug.cfg" ] || [ "$(cat -- "$CARD/border-$slug.cfg" 2>/dev/null)" != "$(border_cfg_text "$slug")" ]; then
+      CHOICE_NOTES+=("Borders: the border for $line is damaged or not 640 by 480, so nothing was changed.")
+      apply_borders_card_done
+      return 0
+    fi
+    cores+=("$line")
+  done < "$BORDER_LIST_FILE"
+  # Everything the app set before is taken back first; then the list is written again.
+  restore_matching 'border:*'
+  for core in "${cores[@]}"; do
+    slug=$(border_slug_of "$core")
+    for cfg in "${RETROARCH_CFGS[@]}"; do
+      tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+      dir=$(border_dir "$cfg") || { CHOICE_NOTES+=("Border for $core in $tag: the overlay folder is not one this app accepts, so nothing was written."); continue; }
+      made=""
+      for f in "${cfg%/retroarch.cfg}/overlay" "$dir"; do
+        if [ ! -e "$f" ]; then
+          mkdir -- "$f" || { made=x; break; }
+          journal mkdir "border:$tag:$core" "$f" - - - || { made=x; break; }
+        fi
+      done
+      [ -z "$made" ] || { CHOICE_NOTES+=("Border for $core in $tag could not be copied. The files are left as they were."); continue; }
+      border_copy "$CARD/border-$slug.png" "$dir/$slug.png" "border:$tag:$core" || continue
+      border_copy "$CARD/border-$slug.cfg" "$dir/$slug.cfg" "border:$tag:$core" || continue
+      local_override_dir=$(override_config_dir "$cfg")
+      if [ -z "$local_override_dir" ]; then
+        CHOICE_NOTES+=("Border for $core in $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was set.")
+        continue
+      fi
+      override_add "border:$tag:$core" "$local_override_dir" "$core" "$local_override_dir/$core/$core.cfg" "$tag" \
+        "input_overlay_enable=true" "input_overlay=/home/ark/.config/$tag/overlay/rk3326-studio/$slug.cfg" ||
+        CHOICE_NOTES+=("Border for $core could not be set in $tag. The file is left as it was.")
+    done
+  done
+  apply_borders_card_done
+  return 0
+}
+
+apply_borders_card_done() {
+  write_choice_notes
 }
 
 # ---- Screen effects: the presets on this handheld, listed on the card for the desktop app ----
@@ -3503,6 +3642,7 @@ before_stage() {
   apply_console_menu
   apply_core_overrides
   apply_button_layouts
+  apply_borders
   apply_timezone
   apply_clock
   apply_theme

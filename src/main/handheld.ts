@@ -12,6 +12,8 @@ import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
 import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
 import { readConsoleCores, saveConsoleCores, type ConsoleCoresRead } from '../core/console-cores-card'
 import { readButtonLayouts, saveButtonLayouts, type ButtonLayoutsRead } from '../core/button-layouts-card'
+import { readBorders, saveBorder, type BordersRead } from '../core/border-card'
+import { checkBorder, MAX_BORDER_BYTES, BORDER_CORES, type BorderCore, type DecodedPicture } from '../core/border'
 import { checkLine, type LayoutLine } from '../core/button-layouts'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
@@ -579,6 +581,55 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
+  // Borders the person brings: one PNG per console. The main process decodes and checks the picture every time (the
+  // window's word is never enough), and sends the window only the PNG bytes and the reason when it is refused.
+  ipcMain.handle('handheld:border-read', async (_event, id: unknown): Promise<BordersRead | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? readBorders(drive) : null
+  })
+
+  ipcMain.handle('handheld:border-pick', async (event: IpcMainInvokeEvent, id: unknown, core: unknown): Promise<{ status: 'ok'; png: Uint8Array } | { status: 'refused'; reason: string } | { status: 'cancelled' } | null> => {
+    if (typeof core !== 'string' || !BORDER_CORES.some((c) => c.core === core)) throw new Error('Invalid console')
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = { title: 'Choose a border picture', properties: ['openFile'], filters: [{ name: 'PNG picture', extensions: ['png'] }] }
+    const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+    const path = picked.filePaths[0]
+    if (picked.canceled || !path) return { status: 'cancelled' }
+    const info = await stat(path).catch(() => null)
+    if (!info || !info.isFile()) return { status: 'refused', reason: 'The file could not be read.' }
+    if (info.size > MAX_BORDER_BYTES) return { status: 'refused', reason: 'The picture file is too big. A border is at most 2 MB.' }
+    const bytes = await readFile(path).catch(() => null)
+    if (!bytes) return { status: 'refused', reason: 'The file could not be read.' }
+    const check = checkBorder(core, decodeBorder(bytes), bytes.length)
+    if (!check.ok) return { status: 'refused', reason: check.reason }
+    return { status: 'ok', png: new Uint8Array(bytes) }
+  })
+
+  ipcMain.handle('handheld:border-save', async (_event, id: unknown, core: unknown, png: unknown, version: unknown) => {
+    if (typeof core !== 'string' || !BORDER_CORES.some((c) => c.core === core)) throw new Error('Invalid console')
+    if (png !== null && !(png instanceof Uint8Array)) throw new Error('Invalid border')
+    if (version !== null && typeof version !== 'string') throw new Error('Invalid border')
+    const bytes = png === null ? null : Buffer.from(png as Uint8Array)
+    if (bytes) {
+      const check = checkBorder(core, decodeBorder(bytes), bytes.length)
+      if (!check.ok) return { status: 'failed', reason: 'refused', detail: check.reason }
+    }
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
+      if (!drive) return null
+      const outcome = await saveBorder(drive, core as BorderCore, bytes, version)
+      if (outcome.status === 'done') {
+        await recordEntry(drive, deps.vaultFor(drive), 'settings', bytes ? `Set the border for ${core}` : `Turned off the border for ${core}`, 'done', [
+          { name: cardName('rk3326-studio/borders.txt'), to: bytes ? core : 'off' }
+        ])
+      }
+      return outcome
+    })
+  })
+
   ipcMain.handle('handheld:pick-picture', async (event: IpcMainInvokeEvent, id: unknown): Promise<PictureOutcome | null> => {
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
@@ -717,3 +768,11 @@ export function registerHandheld(deps: HandheldDeps): void {
   })
 }
 
+/** Decodes a PNG in the main process (nativeImage). Null when it is not a picture this app can read. */
+function decodeBorder(bytes: Buffer): DecodedPicture | null {
+  const image = nativeImage.createFromBuffer(bytes)
+  if (image.isEmpty()) return null
+  const size = image.getSize()
+  const bitmap = image.toBitmap()
+  return { width: size.width, height: size.height, bgra: new Uint8Array(bitmap.buffer, bitmap.byteOffset, bitmap.byteLength) }
+}

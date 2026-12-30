@@ -272,3 +272,9 @@
 }
 .layout-target .layout-fields { margin-top: 0.75rem; }
 .layout-job { margin: 0.75rem 0; }
+
+/* Borders: the preview is the border over a grey game picture, drawn on a 640 by 480 screen. */
+.border-preview { margin: 1.5rem 0; max-width: 28rem; }
+.border-screen { position: relative; width: 100%; aspect-ratio: 4 / 3; border: 1px solid currentColor; overflow: hidden; }
+.border-game { position: absolute; background: currentColor; opacity: 0.35; }
+.border-png { position: absolute; inset: 0; width: 100%; height: 100%; }

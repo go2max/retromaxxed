@@ -20,7 +20,7 @@ can't share one physical button.
   "warn first".
 
 ## Not done or not tested
-- No app screen yet: no picture editor, no preview (#39). Only the card file and the handheld side exist.
+- The page is a plain section (no picture of the handheld from #39: that issue has no drawn picture, so a simple one is drawn).
 - Not run on a handheld: the button numbers need an R36S check.
 - Precedence is RetroArch's rule; tests check the files written, not RetroArch's use of them.
 - Not handled: standalone emulators, sort-by-controller folders. Issue #154 (borders) is not started.
