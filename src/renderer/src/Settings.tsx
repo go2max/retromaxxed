@@ -88,6 +88,7 @@ function AboutPart() {
   const [version, setVersion] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [openFailed, setOpenFailed] = useState(false)
+  const [supportFailed, setSupportFailed] = useState(false)
 
   useEffect(() => {
     let stopped = false
@@ -117,6 +118,19 @@ function AboutPart() {
         </button>
       </p>
       {openFailed && <p role="status">Couldn't open the project page. Try again.</p>}
+      <p>
+        The app is free.{' '}
+        <button
+          className="link"
+          onClick={() => {
+            setSupportFailed(false)
+            window.studio.openSupport().catch(() => setSupportFailed(true))
+          }}
+        >
+          Support this project on Ko-fi
+        </button>
+      </p>
+      {supportFailed && <p role="status">Couldn't open the Ko-fi page. Try again.</p>}
     </div>
   )
 }

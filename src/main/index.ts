@@ -117,6 +117,8 @@ import type {
 } from '../core/types'
 
 const SITE = 'https://github.com/go2max/retromaxxed'
+/** Where people can give money if they want to. The same page is named in .github/FUNDING.yml and the README. */
+const SUPPORT_PAGE = 'https://ko-fi.com/go2damax'
 /** Filled in by electron.vite.config.ts. */
 declare const __BUILD_COMMIT__: string
 // Gameplay pictures come only from this folder of the Libretro collection.
@@ -1322,6 +1324,7 @@ registerComputerRegion()
 registerSafeFilesHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
+ipcMain.handle('links:support', () => shell.openExternal(SUPPORT_PAGE))
 // Outside links from the Help tab. Only the allow list in src/core/help.ts can open (src/main/help-outside.ts).
 ipcMain.handle('help:outside', (_event, url: unknown) => openHelpLink(url))
 ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
