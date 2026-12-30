@@ -3539,10 +3539,13 @@ export function bootPartitions(drive: Drive): Partition[] {
   return drive.partitions.filter((p) => p.label?.toUpperCase() === BOOT_LABEL && !!p.mountPath)
 }
 
+/** bootRefusal's answer for a name that is not boot.ini or a .dtb file, so a caller can word it as it needs. */
+export const NOT_START_UP = 'is not a start-up file'
+
 /** Why a start-up file name can't be written, or null when it can. Only boot.ini and .dtb files in the BOOT top folder. */
 export function bootRefusal(rel: string): string | null {
   if (!isSafeRelative(rel) || isStudioPath(rel) || rel.includes('/')) return "has a name this app can't write to"
-  if (!BOOT_NAME.test(rel)) return 'is not a start-up file'
+  if (!BOOT_NAME.test(rel)) return NOT_START_UP
   return null
 }
 

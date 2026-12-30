@@ -2,11 +2,22 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { destinationProblem } from '../src/core/deleted-scan'
 import type { ToolContext } from '../src/core/tool-types'
 import { tool } from '../src/main/tools/deleted-recovery'
 import { buildVolume, type Built } from './exfat-image'
+
+// The computer's own drive list isn't what is tested here, and reading it can take over 20 seconds on a busy Windows
+// computer (the tool then refuses, as it should: tested below).
+const drives = vi.hoisted(() => ({ fails: false }))
+vi.mock('../src/core/drives', async (original) => ({
+  ...(await original<typeof import('../src/core/drives')>()),
+  listDrives: async () => {
+    if (drives.fails) throw new Error('timed out')
+    return []
+  }
+}))
 
 const dir = mkdtempSync(join(tmpdir(), 'deleted-tool-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -90,6 +101,21 @@ describe('the deleted-files tool (main process)', () => {
     expect(readdirSync(newFolder).sort()).toEqual(['game.srm', 'ratings.txt'])
     expect(readFileSync(join(newFolder, 'ratings.txt'), 'utf8')).toMatch(/rating: Likely complete/)
     expect(sha(image)).toBe(before)
+  })
+
+  it('when the drives of this computer cannot be read, nothing is copied', async () => {
+    const { image } = makeCopy('no-drives')
+    const look = (await act('lookAtCopy')(contextWith({ open: [image] }), undefined)) as { scanId: string; partitions: { found: { key: string }[] }[] }
+    const key = look.partitions[0]?.found[0]?.key as string
+    const out = join(dir, 'no-drives-out')
+    mkdirSync(out)
+    drives.fails = true
+    try {
+      expect(await act('saveChosen')(contextWith({ folder: [out] }), { scanId: look.scanId, keys: [key] })).toMatchObject({ status: 'refused' })
+    } finally {
+      drives.fails = false
+    }
+    expect(readdirSync(out)).toEqual([])
   })
 
   it('a folder the copy is in is refused, and nothing is written there', async () => {

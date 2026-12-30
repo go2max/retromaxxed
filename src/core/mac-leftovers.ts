@@ -28,6 +28,11 @@ export const MAX_APPLE_DOUBLE_BYTES = 1024 * 1024
 const DS_STORE = '.DS_Store'
 /** macOS's own folders. Left alone: macOS makes them again. Compared in lower case. */
 const SYSTEM_FOLDERS = new Set(['.spotlight-v100', '.trashes', '.fseventsd', '.temporaryitems', 'system volume information', '$recycle.bin'])
+
+/** True for a folder macOS or Windows makes on every card (".Spotlight-V100", "System Volume Information"). */
+export function isSystemFolderName(name: string): boolean {
+  return SYSTEM_FOLDERS.has(name.toLowerCase())
+}
 /** Folders a zip or Mac archive leaves behind. Only the leftover files inside are set aside. Compared in lower case. */
 const MAC_RESOURCE_FOLDER = '__macosx'
 /** The app's own holding folder on the card. Never walked, so set-aside files are not found again. */

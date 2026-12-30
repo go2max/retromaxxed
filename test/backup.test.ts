@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createWriteStream as realCreateWriteStream, existsSync, rmSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as yauzl from 'yauzl'
@@ -245,6 +245,21 @@ describe('backup contents', () => {
     const zip = await readZip(await zipOf((outcome as { name: string }).name))
     expect(zip.get('boot/huge.conf')!.equals(data)).toBe(true)
   }, 30_000)
+
+  it("passes over the folders macOS and Windows make on the card, even when they can't be opened", async () => {
+    for (const name of ['.Spotlight-V100', '.Trashes', '.fseventsd', 'System Volume Information']) {
+      await put(join(BOOT(), name, 'store.db'), 'index')
+      await chmod(join(BOOT(), name), 0o000)
+    }
+    try {
+      const outcome = await createBackup(card, vault)
+      expect(outcome).toMatchObject({ status: 'complete' })
+      const zip = await readZip(await zipOf((outcome as { name: string }).name))
+      expect([...zip.keys()].some((k) => /spotlight|trashes|fseventsd|system volume/i.test(k))).toBe(false)
+    } finally {
+      for (const name of ['.Spotlight-V100', '.Trashes', '.fseventsd', 'System Volume Information']) await chmod(join(BOOT(), name), 0o755)
+    }
+  })
 
   it('lists a boot file over 256 MB as missed, and the zip says incomplete', async () => {
     const big = join(BOOT(), 'huge.conf')

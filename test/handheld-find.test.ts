@@ -137,6 +137,10 @@ function parseScreens(log: string): Screen[] {
   return out
 }
 
+// The last search is kept between runs of the app (until the handheld restarts). A test that runs the app again
+// for another search forgets the last one first.
+const forgetSearch = () => rmSync(join(fs, 'dev/shm/rk3326-studio-find-state'), { force: true })
+
 const menus = (r: Run): Menu[] => r.screens.filter((s): s is Menu => s.kind === 'menu')
 const texts = (r: Run): string[] => r.screens.map((s) => s.text)
 
@@ -488,6 +492,51 @@ describe.skipIf(!linux)('Find a game', () => {
     expect(item).toContain('..')
     expect(item).not.toContain('\uFFFD')
     expect(Buffer.from(item!, 'utf8').toString('utf8')).toBe(item)
+  })
+
+  it('accents do not stop a search: pokemon finds Pokémon, uber finds Über, and Browse puts accented first letters under their plain letter', () => {
+    game('snes', 'Pokémon Red.sfc')
+    game('snes', 'Über Test.sfc')
+    game('snes', 'Élan Vital.sfc')
+    // Typed "pokemon", one letter at a time: each step has one match, so each menu item reads "(1)".
+    const typed = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:P (1)', 'menu:O (1)', 'menu:K (1)', 'menu:E (1)', 'menu:M (1)', 'menu:O (1)', 'menu:N (1)', 'menu:Show results (1)', 'cancel', 'cancel', 'cancel'])
+    expect(typed.status).toBe(0)
+    expect(menus(typed).flatMap((m) => m.items)).toContain('  1. Pokémon Red')
+    forgetSearch()
+    const uber = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:U (1)', 'menu:B (1)', 'menu:E (1)', 'menu:R (1)', 'menu:Show results (1)', 'cancel', 'cancel', 'cancel'])
+    expect(menus(uber).flatMap((m) => m.items)).toContain('  1. Über Test')
+    // Browse: the first letter of an accented name is its plain letter (E for Élan, U for Über, P for Pokémon).
+    forgetSearch()
+    const browse = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:E (1)', 'cancel', 'cancel', 'cancel'])
+    expect(menus(browse).flatMap((m) => m.items)).toContain('  1. Élan Vital')
+    forgetSearch()
+    const other = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:Other (numbers, symbols) (0)', 'cancel', 'cancel', 'cancel'])
+    expect(menus(other).some((m) => m.items.some((i) => i.startsWith('  1.')))).toBe(false)
+    // The name is still shown as it is written.
+    expect(index()).toContain('Pokémon Red.sfc')
+  })
+
+  it('the same game on three consoles shows three sections, one game each, and the browse count is three', () => {
+    game('snes', 'Tetris.sfc')
+    game('nes', 'Tetris.nes')
+    game('gba', 'Tetris.gba')
+    put('etc/emulationstation/es_systems.cfg', ES_SYSTEMS)
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:T (3)', 'cancel', 'cancel', 'cancel'])
+    const results = menus(r).find((m) => m.items.includes('Super Nintendo (1)'))
+    expect(results).toBeDefined()
+    expect(results!.items).toEqual(expect.arrayContaining(['Super Nintendo (1)', 'NES & Famicom (1)', 'Game Boy Advance (1)']))
+    expect(results!.items.filter((i) => /^  \d+\. Tetris$/.test(i)).length).toBe(3)
+  })
+
+  it('a long name on a 480 by 320 screen (16 rows, 48 columns) is still cut to fit the menu', () => {
+    writeFileSync(join(bin, 'stty'), '#!/bin/bash\necho "16 48"\n')
+    chmodSync(join(bin, 'stty'), 0o755)
+    game('snes', `${'A very long name '.repeat(8)}.sfc`)
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:A (1)', 'menu:Show results (1)', 'cancel', 'cancel', 'cancel'])
+    expect(r.status).toBe(0)
+    const item = menus(r).flatMap((m) => m.items).find((i) => i.startsWith('  1. A very long'))
+    expect(item).toBeDefined()
+    expect(Buffer.byteLength(item!, 'utf8')).toBeLessThanOrEqual(40)
   })
 
   for (const total of [5000, 10000]) {

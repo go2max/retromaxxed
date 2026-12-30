@@ -7,7 +7,7 @@ const now = Date.UTC(2026, 11, 30)
 
 describe('factsLine', () => {
   it('shows console, revision, save and a trusted last-played date', () => {
-    expect(factsLine(game, { lastPlayed: Date.UTC(2026, 11, 1), now })).toBe('Game Boy Advance · Revision 1 · Save: yes · Last played 01/12/2026')
+    expect(factsLine(game, { lastPlayed: new Date(2026, 11, 1, 12).getTime(), now })).toBe('Game Boy Advance · Revision 1 · Save: yes · Last played 01/12/2026')
   })
 
   it('says no save, and leaves the last-played part out when no record can be trusted', () => {

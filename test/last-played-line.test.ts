@@ -11,7 +11,7 @@ function read(over: Partial<PlayRead>): PlayRead {
 }
 
 describe('last played on the Games list comes from the play records', () => {
-  const day = Date.UTC(2026, 11, 1) / 1000
+  const day = new Date(2026, 11, 1, 12).getTime() / 1000 // noon here: the line shows the day of this computer
 
   it('takes the latest play of each game from the records, in milliseconds', () => {
     const map = lastPlayedFrom(
