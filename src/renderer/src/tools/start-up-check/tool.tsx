@@ -206,6 +206,22 @@ function RepairResults({ report, onYes, busy }: { report: RepairReport; onYes: (
           {note}
         </p>
       ))}
+      {report.tools.length > 0 && (
+        <>
+          <h3>Tools folder</h3>
+          <p className="muted small">These are only named. Nothing is put back from the tools folder.</p>
+          <ul className="rows">
+            {report.tools.map((tool) => (
+              <li key={tool.name}>
+                <div>
+                  <span className="row-name">{tool.name}</span>
+                  <span className="small block">{tool.why}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {report.offers.length > 0 && (
         <>
           <h3>Offers</h3>
