@@ -35,25 +35,57 @@ function ed25519Line(): string {
   return `ssh-ed25519 ${Buffer.concat([u32(type.length), type, u32(point.length), point]).toString('base64')}`
 }
 
-// The fake tools. sshd -t exits with FAKE_SSHD_T (default 0). sshd -T reads our drop-in and prints the effective values.
+// The fake tools. sshd -t exits with FAKE_SSHD_T (default 0). sshd -T reads the settings file it is given (-f) and our
+// drop-in, so the checks really read what the files say. sshd started with -f stays "running" as a sleep whose command
+// line names the settings file, and its pid file is written as sshd writes it. FAKE_SSHD_START_FAIL=1 makes it fail.
 const FAKE_SSHD = `#!/bin/bash
 echo "sshd $*" >> "$FAKE_LOG"
-if [ "$1" = "-t" ]; then exit "\${FAKE_SSHD_T:-0}"; fi
-if [ "$1" = "-T" ]; then
-  f="$FAKE_DROPIN"
-  if [ -n "\${FAKE_SSHD_PASSWORD:-}" ]; then echo "passwordauthentication $FAKE_SSHD_PASSWORD"
-  elif [ -f "$f" ] && grep -q '^PasswordAuthentication no' "$f"; then echo "passwordauthentication no"; else echo "passwordauthentication yes"; fi
-  if [ -n "\${FAKE_SSHD_KBD:-}" ]; then echo "kbdinteractiveauthentication $FAKE_SSHD_KBD"
-  elif [ -f "$f" ] && grep -q '^KbdInteractiveAuthentication no' "$f"; then echo "kbdinteractiveauthentication no"; fi
-  if [ -f "$f" ] && grep -q '^PermitRootLogin no' "$f"; then echo "permitrootlogin no"; else echo "permitrootlogin yes"; fi
-  if [ -f "$f" ] && grep -q '^AllowUsers ark' "$f"; then echo "allowusers ark"; fi
+mode=""; conf=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -t) mode=t ;;
+    -T) mode=T ;;
+    -f) conf="$2"; shift ;;
+    -C) shift ;;
+  esac
+  shift
+done
+if [ "$mode" = t ]; then exit "\${FAKE_SSHD_T:-0}"; fi
+if [ "$mode" = T ]; then
+  opt() { # name, default
+    local v
+    v=$(cat "$conf" "$FAKE_DROPIN" 2>/dev/null | awk -v k="$1" 'tolower($1) == k { v = $2 } END { print v }')
+    [ -n "$v" ] || v="$2"
+    [ -n "$v" ] && echo "$1 $v"
+    return 0
+  }
+  if [ -n "\${FAKE_SSHD_PASSWORD:-}" ]; then echo "passwordauthentication $FAKE_SSHD_PASSWORD"; else opt passwordauthentication yes; fi
+  if [ -n "\${FAKE_SSHD_KBD:-}" ]; then echo "kbdinteractiveauthentication $FAKE_SSHD_KBD"; else opt kbdinteractiveauthentication; opt challengeresponseauthentication; fi
+  opt permitrootlogin yes
+  opt allowusers
+  opt pubkeyauthentication yes
+  opt allowtcpforwarding yes
+  opt allowagentforwarding yes
+  opt gatewayports no
+  opt permittunnel no
+  opt x11forwarding yes
   exit 0
 fi
+[ "\${FAKE_SSHD_START_FAIL:-0}" = 1 ] && exit 1
+pf=$(awk 'tolower($1) == "pidfile" { print $2 }' "$conf")
+bash -c 'exec -a "sshd -f $1" sleep 3600' _ "$conf" >/dev/null 2>&1 &
+echo $! > "$pf"
 exit 0
 `
+// The fake service manager keeps the service's state in a file next to the log: 1 while running.
 const FAKE_SYSTEMCTL = `#!/bin/bash
 echo "systemctl $*" >> "$FAKE_LOG"
-if [ "$1" = "is-active" ]; then [ "\${FAKE_ACTIVE:-0}" = 1 ]; exit $?; fi
+st="$FAKE_LOG.active"
+case "$1" in
+  is-active) if [ -f "$st" ]; then [ "$(cat "$st")" = 1 ]; else [ "\${FAKE_ACTIVE:-0}" = 1 ]; fi; exit $? ;;
+  stop) [ "\${FAKE_SYSTEMCTL_EXIT:-0}" = 0 ] && echo 0 > "$st"; exit "\${FAKE_SYSTEMCTL_EXIT:-0}" ;;
+  restart|start) [ "\${FAKE_SYSTEMCTL_EXIT:-0}" = 0 ] && echo 1 > "$st"; exit "\${FAKE_SYSTEMCTL_EXIT:-0}" ;;
+esac
 exit "\${FAKE_SYSTEMCTL_EXIT:-0}"
 `
 const FAKE_IP = `#!/bin/bash
@@ -356,15 +388,16 @@ d('the SSH stage of the handheld boot script', () => {
     expect(calls()).not.toContain('systemctl stop ssh.service')
   })
 
-  it('does nothing on a system it does not know, and writes no file', () => {
-    put('etc/ssh/sshd_config', '# no include line here\nPort 22\n')
+  it('does nothing when the system has no SSH host key, and writes no file', () => {
+    put('etc/ssh/sshd_config', OWN_MAIN)
+    rmSync(join(fs, 'etc', 'ssh', 'ssh_host_ed25519_key.pub'))
     request('on', key)
     boot('after')
     expect(read(AUTH)).toBeNull()
-    expect(read(DROPIN)).toBeNull()
+    expect(existsSync(join(fs, OWN_DIR))).toBe(false)
     expect(calls().filter((c) => c.startsWith('systemctl'))).toEqual([])
     boot('after')
-    expect((read('roms/rk3326-studio/handheld-changes.txt') ?? '').split('SSH could not be set up').length - 1).toBe(1)
+    expect((read('roms/rk3326-studio/handheld-changes.txt') ?? '').split('no SSH host key').length - 1).toBe(1)
   })
 
   it('does nothing when the ssh service unit is not there', () => {
@@ -425,6 +458,206 @@ d('the SSH stage of the handheld boot script', () => {
       expect(read(DROPIN)).toContain('PasswordAuthentication no')
       expect(calls()).toContain('systemctl restart ssh.service')
       expect(parseAnswer(read('roms/rk3326-studio/ssh-answer.txt') ?? '').ok).toBe(true)
+    })
+  }
+})
+
+function withoutOurs(files: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(files).filter(([name]) => !isOurs(name)))
+}
+
+// Original ArkOS (OpenSSH 8.0): no Include line, so the stage runs our own copy of the service (issue #335).
+const OWN_MAIN = '# Original ArkOS, reduced: no Include line here\nPort 22\n'
+const OWN_DIR = 'var/lib/rk3326-studio/sshd'
+
+d('the own copy of sshd, on a system with no Include line', () => {
+  let key: string
+  let root: string
+  let pristine: Record<string, string>
+
+  // Everything under the fake root that is the system's, not our journal, card notes or own folder.
+  const sysFiles = (): Record<string, string> => withoutOurs(snapshot())
+  // The pid of our own copy, as its pid file says, or null when there is none.
+  const ownPid = (): number | null => {
+    const text = read(`${OWN_DIR}/sshd.pid`)
+    return text === null ? null : Number(text.trim())
+  }
+  // A process that was stopped but not yet reaped (a zombie) counts as gone.
+  const alive = (pid: number | null): boolean => {
+    if (pid === null) return false
+    try { process.kill(pid, 0) } catch { return false }
+    const state = existsSync(`/proc/${pid}/stat`) ? readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.[0] : undefined
+    return state !== undefined && state !== 'Z'
+  }
+  // Stands in for a reboot: our copy is gone, as nothing survives a start.
+  const reboot = (): void => {
+    const pid = ownPid()
+    if (pid !== null && alive(pid)) process.kill(pid, 'SIGKILL')
+  }
+  // Whether the system's service is running at the end: the state file when a stop or start wrote one, else FAKE_ACTIVE.
+  const serviceUp = (initial: boolean): boolean =>
+    existsSync(`${log}.active`) ? readFileSync(`${log}.active`, 'utf8').trim() === '1' : initial
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'rk3326-own-'))
+    root = base
+    fs = join(base, 'fs')
+    bin = join(base, 'bin')
+    log = join(base, 'calls.log')
+    mkdirSync(join(fs, 'usr', 'local', 'bin'), { recursive: true })
+    mkdirSync(join(fs, 'var', 'lib'), { recursive: true })
+    mkdirSync(join(fs, 'home', 'ark'), { recursive: true })
+    mkdirSync(join(fs, 'roms'), { recursive: true })
+    mkdirSync(bin, { recursive: true })
+    put('lib/systemd/system/ssh.service', '[Unit]\nDescription=OpenSSH\n')
+    put('etc/ssh/sshd_config', OWN_MAIN)
+    put('etc/ssh/ssh_host_ed25519_key', 'PRIVATE HOST KEY (test)\n')
+    put('etc/ssh/ssh_host_ed25519_key.pub', 'ssh-ed25519 AAAA host\n')
+    const fakes: [string, string][] = [['sshd', FAKE_SSHD], ['systemctl', FAKE_SYSTEMCTL], ['ip', FAKE_IP], ['ssh-keygen', FAKE_KEYGEN]]
+    for (const [name, text] of fakes) {
+      writeFileSync(join(bin, name), text)
+      chmodSync(join(bin, name), 0o755)
+    }
+    writeFileSync(join(fs, 'usr', 'local', 'bin', 'boot.sh'), materialise(bootSource))
+    writeFileSync(join(fs, 'usr', 'local', 'bin', 'game-end.sh'), materialise(gameEndSource))
+    key = ed25519Line()
+    pristine = snapshot()
+  })
+
+  afterEach(() => {
+    reboot()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('starts our own copy for this start, with password login off, and leaves the system file alone', () => {
+    request('on', key)
+    expect(boot('after', { FAKE_ACTIVE: '1' }).status).toBe(0)
+    const conf = read(`${OWN_DIR}/sshd_config`) ?? ''
+    expect(conf).toContain('PasswordAuthentication no')
+    expect(conf).toContain('ChallengeResponseAuthentication no')
+    expect(conf).toContain('AllowUsers ark')
+    expect(conf).toContain('PermitRootLogin no')
+    expect(conf).toContain('AllowTcpForwarding no')
+    expect(conf).toContain('PermitTunnel no')
+    expect(conf).toContain(`PidFile ${join(fs, OWN_DIR, 'sshd.pid')}`)
+    expect(conf).not.toContain('KbdInteractiveAuthentication')
+    expect(calls()).toContain('sshd -t -f ' + join(fs, OWN_DIR, 'sshd_config.new'))
+    expect(read(AUTH)).toBe(`ssh-ed25519 ${key.split(' ')[1]} rk3326-studio\n`)
+    expect(read('etc/ssh/sshd_config')).toBe(OWN_MAIN)
+    expect(read(DROPIN)).toBeNull()
+    // The system's service is stopped while ours runs, and never restarted by the start.
+    expect(calls()).toContain('systemctl stop ssh.service')
+    expect(calls()).not.toContain('systemctl restart ssh.service')
+    expect(serviceUp(false)).toBe(false)
+    expect(alive(ownPid())).toBe(true)
+    const answer = read('roms/rk3326-studio/ssh-answer.txt') ?? ''
+    expect(answer).toContain('state=on')
+    expect(answer).toContain('port=22')
+    expect(answer).toContain('fingerprint=SHA256:')
+  })
+
+  it('takes our copy and key away when SSH is turned off, and starts the system service again when it was on', () => {
+    request('on', key)
+    boot('after', { FAKE_ACTIVE: '1' })
+    const pid = ownPid()
+    request('off', key)
+    expect(boot('after', { FAKE_ACTIVE: '1' }).status).toBe(0)
+    expect(alive(pid)).toBe(false)
+    expect(existsSync(join(fs, OWN_DIR))).toBe(false)
+    expect(read(AUTH)).toBeNull()
+    expect(calls()).toContain('systemctl restart ssh.service')
+    expect(serviceUp(true)).toBe(true)
+    expect(read('roms/rk3326-studio/ssh-answer.txt') ?? '').toContain('state=off')
+    expect(read('etc/ssh/sshd_config')).toBe(OWN_MAIN)
+  })
+
+  it('leaves a system service that was off stopped, through on and off', () => {
+    request('on', key)
+    boot('after', { FAKE_ACTIVE: '0' })
+    expect(calls()).not.toContain('systemctl stop ssh.service')
+    expect(alive(ownPid())).toBe(true)
+    request('off', key)
+    boot('after', { FAKE_ACTIVE: '0' })
+    expect(calls()).not.toContain('systemctl restart ssh.service')
+    expect(serviceUp(false)).toBe(false)
+    expect(alive(ownPid())).toBe(false)
+  })
+
+  it('uses the port the system file names, and says so in the answer', () => {
+    put('etc/ssh/sshd_config', '# Port moved\nPort 2222\n')
+    request('on', key)
+    boot('after', { FAKE_ACTIVE: '1' })
+    expect(read(`${OWN_DIR}/sshd_config`)).toContain('Port 2222')
+    expect(read('roms/rk3326-studio/ssh-answer.txt') ?? '').toContain('port=2222')
+  })
+
+  it('changes nothing when another program holds the port, and says why', () => {
+    put('run/test-busy-22', '')
+    pristine = snapshot()
+    request('on', key)
+    boot('after', { FAKE_ACTIVE: '0' })
+    expect(sysFiles()).toEqual(withoutOurs(pristine))
+    expect(calls()).not.toContain('systemctl stop ssh.service')
+    expect(read('roms/rk3326-studio/handheld-changes.txt') ?? '').toContain('Port 22 is in use by another program')
+  })
+
+  it('changes nothing when the settings fail sshd\'s own test, and says why', () => {
+    request('on', key)
+    boot('after', { FAKE_ACTIVE: '1', FAKE_SSHD_T: '1' })
+    expect(sysFiles()).toEqual(withoutOurs(pristine))
+    expect(calls()).not.toContain('systemctl stop ssh.service')
+    expect(read('roms/rk3326-studio/handheld-changes.txt') ?? '').toContain('did not pass sshd\'s own test')
+  })
+
+  it('changes nothing when the effective settings still allow a password', () => {
+    request('on', key)
+    boot('after', { FAKE_ACTIVE: '1', FAKE_SSHD_PASSWORD: 'yes' })
+    expect(sysFiles()).toEqual(withoutOurs(pristine))
+    expect(read('roms/rk3326-studio/handheld-changes.txt') ?? '').toContain('password login off')
+  })
+
+  it('takes everything back, and restarts the system service, when our copy does not start', () => {
+    request('on', key)
+    boot('after', { FAKE_ACTIVE: '1', FAKE_SSHD_START_FAIL: '1' })
+    expect(sysFiles()).toEqual(withoutOurs(pristine))
+    expect(calls()).toContain('systemctl restart ssh.service')
+    expect(serviceUp(true)).toBe(true)
+    expect(read('roms/rk3326-studio/handheld-changes.txt') ?? '').toContain('did not start on port 22')
+  })
+
+  it('takes everything back with the undo command, as removing the app does', () => {
+    request('on', key)
+    boot('after', { FAKE_ACTIVE: '1' })
+    const pid = ownPid()
+    expect(boot('undo', { FAKE_ACTIVE: '1' }).status).toBe(0)
+    expect(alive(pid)).toBe(false)
+    expect(sysFiles()).toEqual(withoutOurs(pristine))
+    expect(serviceUp(true)).toBe(true)
+  })
+
+  // A power cut at each step, then either the undo or the next start. Each must end in a sound state.
+  const steps = ['own-folder', 'candidate-tested', 'key-journal', 'key-written', 'own-conf', 'svc-journal', 'svc-stopped', 'run-journal', 'started']
+  for (const step of steps) {
+    it(`power lost at "${step}" is taken back cleanly by the undo`, () => {
+      request('on', key)
+      expect(boot('after', { FAKE_ACTIVE: '1', RK3326_SSH_TEST_CRASH: step }).status).toBe(137)
+      request('off', key)
+      expect(boot('after', { FAKE_ACTIVE: '1' }).status).toBe(0)
+      expect(alive(ownPid())).toBe(false)
+      expect(sysFiles()).toEqual(withoutOurs(pristine))
+      expect(read('var/lib/rk3326-studio/changes.tsv') ?? '').not.toMatch(/\tssh\t/)
+      expect(serviceUp(true)).toBe(true)
+    })
+
+    it(`power lost at "${step}" is finished cleanly by the next start`, () => {
+      request('on', key)
+      expect(boot('after', { FAKE_ACTIVE: '1', RK3326_SSH_TEST_CRASH: step }).status).toBe(137)
+      reboot()
+      expect(boot('after', { FAKE_ACTIVE: '1' }).status).toBe(0)
+      expect(read(AUTH)).toBe(`ssh-ed25519 ${key.split(' ')[1]} rk3326-studio\n`)
+      expect(alive(ownPid())).toBe(true)
+      expect(read('roms/rk3326-studio/ssh-answer.txt') ?? '').toContain('state=on')
+      expect(read('etc/ssh/sshd_config')).toBe(OWN_MAIN)
     })
   }
 })
