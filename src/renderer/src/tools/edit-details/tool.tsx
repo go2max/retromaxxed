@@ -216,7 +216,11 @@ export function EditDetails({ driveId, run, progress, onUnsaved }: ToolScreenPro
     if (!result.ok) return setMessage(failureText(result.reason))
     const value = result.value as Preview | { refused: string } | { status: string; reason?: string }
     if ('refused' in value && value.refused) return setMessage(value.refused)
-    if ('status' in value) return setMessage(statusText(value))
+    if ('status' in value) {
+      // The card changed under the list: read it again, so the next preview is made from what is on the card.
+      if (value.status === 'changed' || value.status === 'damaged') await loadGames(folder)
+      return setMessage(statusText(value))
+    }
     setPreview(value as Preview)
     setPreviewShown(SHOW_STEP)
   }
@@ -229,17 +233,16 @@ export function EditDetails({ driveId, run, progress, onUnsaved }: ToolScreenPro
     setBusy(false)
     if (!result.ok) return setMessage(failureText(result.reason))
     const value = result.value as { status: string; games?: number; fields?: number; reason?: string }
+    // The list is reloaded first: reloading clears the message, so the message is set after it.
     if (value.status === 'done') {
-      setMessage(`Done. ${value.games} ${value.games === 1 ? 'game' : 'games'} changed. You can undo this in History.`)
       setFields(NO_FIELDS)
-      setPreview(null)
       await loadGames(folder)
-      return
+      return setMessage(`Done. ${value.games} ${value.games === 1 ? 'game' : 'games'} changed. You can undo this in History.`)
     }
     if (value.status === 'partly') return setMessage(value.reason ?? 'The change stopped part way. Use History to undo it.')
     setPreview(null)
-    setMessage(statusText(value))
     if (value.status === 'changed' || value.status === 'damaged') await loadGames(folder)
+    setMessage(statusText(value))
   }
 
   if (consoles === null && !consoleNote) return <p className="muted">Looking at the card…</p>
