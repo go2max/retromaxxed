@@ -110,7 +110,7 @@ async function runSelfCheck(): Promise<number> {
   const ok = checks.every((c) => c.ok)
   const report = { ok, platform: process.platform, arch: process.arch, version: app.getVersion(), execPath: process.execPath, checks }
   const text = JSON.stringify(report, null, 2)
-  await writeFile(join(tmpdir(), REPORT_FILE), text + '\n').catch(() => undefined)
+  await writeFile(join(tmpdir(), REPORT_FILE), text + '\n').catch((error) => console.error('self-check: the report file could not be written', error))
   process.stdout.write(text + '\n')
   return ok ? 0 : 1
 }

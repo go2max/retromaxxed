@@ -64,7 +64,7 @@ async function loadHeaders(): Promise<Map<string, InnerResult>> {
     }
   } catch {
     headerCache = new Map()
-    await rename(headerFile(), `${app.getPath('userData')}/inner-titles-set-aside-${Date.now()}.json`).catch(() => {})
+    await rename(headerFile(), `${app.getPath('userData')}/inner-titles-set-aside-${Date.now()}.json`).catch((error) => console.error('game-filter: the damaged title list could not be set aside', error))
   }
   return headerCache
 }
