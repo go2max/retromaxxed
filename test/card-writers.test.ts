@@ -177,6 +177,7 @@ const NOT_CARD = new Set<string>([
   'links:handheld-app',
   'links:project',
   'links:report-device',
+  'links:support',
   'logs:copy',
   'logs:open',
   'logs:read',
