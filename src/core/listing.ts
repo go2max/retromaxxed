@@ -17,6 +17,8 @@ const MAX_LIST_BYTES = 1024 * 1024
 const MAX_GAMELIST_BYTES = 20 * 1024 * 1024
 /** Files are checked this many at a time, so a big folder stays quick. */
 const STAT_BATCH = 32
+/** Game lists and playlists are opened this many at a time. Results keep the order of the files. */
+export const OPEN_AT_ONCE = 8
 
 /** One regular file inside a console folder. Only ever read, never changed. */
 interface Entry {
@@ -68,6 +70,13 @@ export interface ListOptions {
    * Sizes come out as 0. Used for the quick first look at a card; the full listing is still the one that decides.
    */
   quick?: boolean
+  /** Filled in when given: the milliseconds spent walking folders and opening files (game lists, playlists). Measuring only. */
+  timings?: ListTimings
+}
+
+export interface ListTimings {
+  walkMs: number
+  openMs: number
 }
 
 /**
@@ -130,13 +139,16 @@ async function listConsole(
   const listed: [string, ListedFile[]][] = []
   const unreadable = `${info.name} couldn't be read.`
   const files: Entry[] = []
+  const walkStart = performance.now()
   const walk = await walkFolder(abs, '', 0, files)
+  if (options.timings) options.timings.walkMs += performance.now() - walkStart
   if (walk === 'root-unreadable') return { games: [], notes: [unreadable], files: listed, unreadable: 0 }
   if (walk === 'partly-unreadable') notes.push(unreadable)
   const { sized, failed } = options.quick ? { sized: files.map((f) => ({ ...f, size: 0, mtimeMs: 0 })), failed: 0 } : await withSizes(files)
   if (failed > 0) notes.push(`${failed === 1 ? '1 file' : `${failed} files`} in ${info.name} couldn't be read, so ${failed === 1 ? 'it is' : 'they are'} left out.`)
 
   const byKey = new Map(sized.map((f) => [f.key, f]))
+  const openStart = performance.now()
   const edges = buildEdges(sized, byKey, options.quick ? new Map() : await readReferences(sized))
   const hidden = new Set<string>()
   for (const f of sized) {
@@ -153,6 +165,7 @@ async function listConsole(
   }
 
   const titles = options.titles ? await readGameList(byKey, info, notes) : new Map<string, string>()
+  if (options.timings) options.timings.openMs += performance.now() - openStart
 
   const games: Game[] = []
   for (const f of sized) {
@@ -272,10 +285,10 @@ function insideKey(fromDir: string, ref: string): string | null {
 /** Names the file references in each .m3u, .cue and .gdi. Keys are relative to the console folder. */
 async function readReferences(files: Entry[]): Promise<Map<string, string[]>> {
   const refs = new Map<string, string[]>()
-  for (const f of files) {
-    if (f.ext !== '.m3u' && f.ext !== '.cue' && f.ext !== '.gdi') continue
-    if (f.size > MAX_LIST_BYTES) continue
-    const text = await readFile(f.abs, 'utf8').catch(() => null)
+  const lists = files.filter((f) => (f.ext === '.m3u' || f.ext === '.cue' || f.ext === '.gdi') && f.size <= MAX_LIST_BYTES)
+  const texts = await mapInOrder(lists, OPEN_AT_ONCE, (f) => readFile(f.abs, 'utf8').catch(() => null))
+  for (const [i, f] of lists.entries()) {
+    const text = texts[i]!
     if (text === null) continue
     const found: string[] = []
     for (const line of text.split(/\r?\n/)) {
@@ -293,6 +306,23 @@ async function readReferences(files: Entry[]): Promise<Map<string, string[]>> {
     refs.set(f.key, found)
   }
   return refs
+}
+
+/**
+ * Runs `work` on every item, at most `limit` at a time. The results come back in the order of the items, whichever
+ * finishes first. Exported so the test can check the limit and the order.
+ */
+export async function mapInOrder<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const at = next++
+      out[at] = await work(items[at]!)
+    }
+  })
+  await Promise.all(lanes)
+  return out
 }
 
 /**

@@ -47,3 +47,9 @@ jobs:
       - run: npx vitest run test/composed-disk.test.ts
         env:
           RK3326_COMPOSED_DISK: '1'
+      # Measurement only, for the owner: how long the first and second games-list read take on this Mac, split into
+      # walking folders, opening files and the rest. Never fails the run.
+      - name: Time the games list (measurement only)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: node scripts/measure-open.mjs
