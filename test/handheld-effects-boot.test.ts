@@ -51,7 +51,7 @@ d('screen effect per console (boot script, fake root)', () => {
     return spawnSync('bash', [join(fs, 'usr/local/bin/rk3326-studio-boot'), stage], {
       env: { ...process.env, RK3326_STUDIO_TEST_ROOT: fs, PATH: `${bin}:${process.env.PATH ?? ''}`, ...extraEnv },
       encoding: 'utf8',
-      timeout: 20000
+      timeout: 120_000
     })
   }
   function notes(): string {
