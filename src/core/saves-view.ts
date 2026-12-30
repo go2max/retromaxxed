@@ -1,6 +1,7 @@
 import { consoleName } from './consoles'
 import { readSaves, type SaveEntry, type SaveKind, type SaveListing } from './save-list'
 import { isOwnVersion, vaultIndexOf, vaultSummary, type SaveRecord, type VersionRef } from './save-vault'
+import { readWifiStore, WIFI_DAMAGED_TEXT } from './wifi-copies'
 import type { Drive } from './types'
 
 /*
@@ -130,6 +131,7 @@ export async function buildSavesView(drive: Drive, vault: string): Promise<Saves
   if (listing.saves.some((s) => s.state === 'too-big')) {
     notes.push('Some saves are too big to keep copies of here. Use the Backup tab to copy them.')
   }
+  if ((await readWifiStore(vault)).state === 'damaged') notes.push(WIFI_DAMAGED_TEXT)
   return {
     cardName: drive.name,
     comparedWith: summary.lastSeen,

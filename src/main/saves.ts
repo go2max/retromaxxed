@@ -7,6 +7,7 @@ import { recordEntry } from './record'
 import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
 import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { wifiVersionsForKey } from '../core/wifi-copies'
 import { markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
 import { runInBackground } from './background'
 import { applyRestore, blockedRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
@@ -48,6 +49,10 @@ export interface SaveVersionInfo {
   files: number
   /** True when the person marked this version Keep. It is never removed. */
   kept: boolean
+  /** Where the version is kept: on the card's vault ("card", the default) or a copy made over Wi-Fi. */
+  source?: 'card' | 'wifi'
+  /** For a Wi-Fi copy: "same" (the same save) or "likely" (only the name fits; never put back). */
+  match?: 'same' | 'likely'
 }
 
 const KEY = /^[^\n\r]{1,600}$/
@@ -239,16 +244,32 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     if (!drive || !vault) return null
     const found = await vaultIndexOf(drive, vault)
     const record = found?.index.saves[key]
-    if (!record) return []
-    return [...record.versions].reverse().map((v: VersionRef) => ({
-      id: v.id,
+    const own: SaveVersionInfo[] = record
+      ? [...record.versions].reverse().map((v: VersionRef) => ({
+          id: v.id,
+          seen: v.seen,
+          empty: v.empty,
+          shared: v.from === 'shared',
+          bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
+          files: v.files.length,
+          kept: v.keep === true,
+          source: 'card' as const
+        }))
+      : []
+    // Copies made over Wi-Fi that belong to this save: listed with their day, and kept apart from the card's own list.
+    const wifi = await wifiVersionsForKey(drive, vault, key)
+    const copies: SaveVersionInfo[] = wifi.versions.map((v) => ({
+      id: v.versionId,
       seen: v.seen,
-      empty: v.empty,
-      shared: v.from === 'shared',
-      bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
-      files: v.files.length,
-      kept: v.keep === true
+      empty: false,
+      shared: false,
+      bytes: v.bytes,
+      files: 1,
+      kept: false,
+      source: 'wifi' as const,
+      match: v.match
     }))
+    return [...own, ...copies].sort((a, b) => (a.seen < b.seen ? 1 : a.seen > b.seen ? -1 : 0))
   })
 
   // The handheld's save copies: shown from the card, and put back through the same change record (Undo in History).

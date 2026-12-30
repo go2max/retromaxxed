@@ -26,6 +26,7 @@ import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 import { HelpTab } from './help/HelpTab'
 import { OPEN_HELP, openHelp, openPage } from './help/help-events'
 import { HelpWord, ProblemHelp } from './help/HelpWord'
+import { WifiCopies } from './tools/wifi-copies/tool'
 
 const POLL_MS = 4000
 
@@ -537,6 +538,8 @@ function Welcome({
         <button className="outline" onClick={onSample}>
           Try a sample card
         </button>
+        {/* Copies made over Wi-Fi need no card: the list and Save a copy work from here. */}
+        <WifiCopies run={(action, args) => window.studio.runTool('', 'wifi-copies', action, args)} />
       </div>
       {/* Not rendered (not just hidden) while the guided steps are open: the class on it would show it anyway. */}
       <SetUp
