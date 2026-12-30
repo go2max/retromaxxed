@@ -10,19 +10,23 @@
  *   3. readable;
  *   4. a whole number of 512-byte sectors;
  *   5. a partition table that parses, with every partition inside the file (a cut-off copy is refused, naming what is missing);
- *   6. a handheld's system on it: a start-up (FAT) partition before the games partition, read with the FAT reader.
+ *   6. a handheld's system on it: a start-up (FAT) partition before the games partition, read with the FAT reader;
+ *   7. a record beside it, when there is one, fits the file and names no unreadable place in the system part.
  *
  * Labels: the partition table holds no labels, and the existing readers give labels only from a mounted card. So the
- * print made here has no labels (label: null). The write checks (sameCard, partitionsMatch) then compare the sizes and
- * file systems only. The safety does not rest on that: an old card is still refused by its sizes (isDifferentCard) and
- * judgeCard takes only an empty card for the system step.
+ * print made here has no labels (label: null), and the old card itself is usually NOT recognised by it (labels are compared).
+ * What protects the old card then is judgeCard: the system step takes only an empty card, and the games step refuses a
+ * card with a system.
  */
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
 import type { Partition } from './types'
 import { parseMbr, SystemPartError, SECTOR, type MbrEntry } from './system-part'
 import { readFat32Geometry } from './fat32-dir'
 import { HEAD_BYTES } from './flash/write'
+import { readCopyGaps } from './flash/compose'
+import { checkCopyRecord } from './fill-source'
 
 /** The partition list of a card, as the write checks compare it. Labels are null here (see the header). */
 export interface OwnCopyPrint {
@@ -110,6 +114,16 @@ export async function checkOwnCopy(file: string): Promise<OwnCopyVerdict> {
   const startUpSector = await readAt(file, startUp.startSector * SECTOR, SECTOR)
   if (!startUpSector || readFat32Geometry(startUpSector, startUp.sectorCount * SECTOR) === null) {
     return refuse("I can't find a handheld's system on this copy: its start-up partition can't be read. Choose the copy of your old card.")
+  }
+
+  // 7. A record beside it, as the app's own copies have, counts: an unfinished copy, or one with unreadable places in the
+  // system part, is refused here and again before a write (compose.ts). No record: nothing is known, and the page says so.
+  if (existsSync(`${file}.json`)) {
+    const record = await checkCopyRecord(file)
+    if (!record.ok) return refuse(record.reason)
+    const gaps = await readCopyGaps(file).catch(() => null)
+    if (gaps === null) return refuse('The record next to this copy is damaged, so the copy may be unfinished.')
+    if (gaps.some((g) => g.offset < table.systemBytes)) return refuse("This copy has places in the system part that couldn't be read from the old card, so it can't make a system card. Choose another copy.")
   }
 
   const hashHead = await readAt(file, 0, HEAD_BYTES)

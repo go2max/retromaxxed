@@ -176,6 +176,19 @@ export async function readCopyGaps(copyPath: string, readText: (path: string) =>
   })
 }
 
+/**
+ * The gaps of a copy the person chose. No record beside it: none are known (the page says that the copy was not checked).
+ * But when there is a record, it counts: a copy with known unreadable places must not pass as a whole one.
+ */
+async function readOwnCopyGaps(copyPath: string, readText?: (path: string) => Promise<string>): Promise<CopyGap[]> {
+  try {
+    return await readCopyGaps(copyPath, readText)
+  } catch (e) {
+    if (e instanceof ComposeError && e.reason === 'no-record') return []
+    throw e
+  }
+}
+
 const codeOfError = (e: unknown): string => (typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : '')
 
 /** The first MB of the new card, before it is written: the copy's first MB with the new first sector in front. */
@@ -214,8 +227,7 @@ export async function composeFor(
   readText?: (path: string) => Promise<string>
 ): Promise<Composition> {
   // The system part must be free of gaps: a copy with a zero-filled bad spot there is not a system card.
-  // A copy the person had has no record, so no gap list exists for it: the system part is read whole by the hash check.
-  const gaps = fields.ownCopy ? [] : await readCopyGaps(fields.copyPath, readText)
+  const gaps = fields.ownCopy ? await readOwnCopyGaps(fields.copyPath, readText) : await readCopyGaps(fields.copyPath, readText)
   if (gaps.some((g) => g.offset < fields.systemBytes)) {
     throw new ComposeError('gap-in-system', 'The copy has unreadable bytes in the system part. It cannot make a system card.')
   }
@@ -307,7 +319,7 @@ export async function prepareComposedFields(input: PrepareInput): Promise<Compos
   } finally {
     await opened.close()
   }
-  if ((input.ownCopy !== true ? await readCopyGaps(input.copyPath) : []).some((g) => g.offset < table.systemBytes)) {
+  if ((input.ownCopy === true ? await readOwnCopyGaps(input.copyPath) : await readCopyGaps(input.copyPath)).some((g) => g.offset < table.systemBytes)) {
     throw new ComposeError('gap-in-system', 'The copy has unreadable bytes in the system part. It cannot make a system card.')
   }
   const plan = planTarget(table, input.expectedSize)

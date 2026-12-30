@@ -14,7 +14,7 @@ import { judgeCard, initialState, nextState, type CardSeen, type NewCardsContext
 import { prepareComposedFields, composedDigest, validateComposedJob } from '../src/core/flash/compose'
 import { planFillFromCopy } from '../src/core/fill-card'
 import { buildVolume, CLUSTER } from './exfat-image'
-import { createNewCards, copyFileIsGood, readSaved, type NewCardsHost, type NewCardsWork, type SavedNewCards } from '../src/main/new-cards'
+import { createNewCards, copyDate, copyFileIsGood, readSaved, type NewCardsHost, type NewCardsWork, type SavedNewCards } from '../src/main/new-cards'
 import type { Drive } from '../src/core/types'
 
 const emptySaved = (): SavedNewCards => ({ state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false })
@@ -225,6 +225,44 @@ describe('a copy the person already has: the later steps', () => {
     expect(fields.ownCopy).toBe(true)
     const job = { ...fields, version: 2, kind: 'composed', digest: composedDigest(fields) } as unknown as Parameters<typeof validateComposedJob>[0]
     expect(validateComposedJob(job, 'linux').ok).toBe(true)
+  })
+
+  it('a record beside the chosen copy counts: unreadable places in the system part, a wrong size and a damaged record are refused', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'own-copy-record-'))
+    try {
+      const file = join(folder, 'copy.img')
+      const bytes = readFileSync(good)
+      await writeFile(file, bytes)
+      const record = (over: Record<string, unknown>) => writeFile(`${file}.json`, JSON.stringify({ format: 'rk3326-card-copy', version: 1, bytes: bytes.length, gaps: [], ...over }))
+      await record({})
+      const fine = await checkOwnCopy(file)
+      if (!fine.ok) throw new Error(fine.reason)
+      const job = () =>
+        prepareComposedFields({
+          copyPath: file, copySize: fine.facts.cardBytes, targetId: '/dev/sdb', targetName: 'card', expectedSize: 2 * 1024 ** 3, partitions: [],
+          sourceCard: { id: '', size: fine.facts.print.size, partitions: fine.facts.print.partitions }, minCardBytes: 0, verify: true, ownCopy: true, token: 'a'.repeat(64), serial: 1
+        })
+      expect((await job()).ownCopy).toBe(true)
+      await record({ gaps: [{ offset: fine.facts.systemBytes - 512, length: 512 }] })
+      expect(await checkOwnCopy(file)).toMatchObject({ ok: false, reason: expect.stringContaining("couldn't be read from the old card") })
+      await expect(job()).rejects.toThrow(/unreadable bytes in the system part/)
+      await record({ bytes: bytes.length + 512 })
+      expect((await checkOwnCopy(file)).ok).toBe(false)
+      expect((await planFillFromCopy(file, folder, { ownCopy: true })).refusal).toMatch(/may be unfinished/)
+      await writeFile(`${file}.json`, 'not a record')
+      expect((await checkOwnCopy(file)).ok).toBe(false)
+      await expect(job()).rejects.toThrow()
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('a copy the app made before dates were kept is still offered first', () => {
+    const copy = { file: '/x/old-card-2026-12-30.img', cardBytes: 1, head: '', source: { id: '', size: 1, partitions: [] } }
+    expect(copyDate(copy)).toBe('2026-12-30')
+    expect(copyDate({ ...copy, file: '/x/a.img' })).toBe('earlier')
+    expect(copyDate({ ...copy, own: true })).toBeNull()
+    expect(copyDate(null)).toBeNull()
   })
 
   it('the same job with a non-own source id, or with no record for a non-own copy, is refused', async () => {

@@ -75,6 +75,12 @@ export interface CopyRef {
   mtimeMs?: number
 }
 
+/** When the app made its own copy, for the page. Copies from before `madeOn` was kept have the day in their file name. */
+export function copyDate(copy: CopyRef | null): string | null {
+  if (!copy || copy.own === true) return null
+  return copy.madeOn ?? /old-card-(\d{4}-\d{2}-\d{2})/.exec(copy.file)?.[1] ?? 'earlier'
+}
+
 export function printOf(drive: Drive): CardPrint {
   return { id: drive.id, size: drive.size ?? 0, partitions: drive.partitions }
 }
@@ -364,7 +370,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   let queue: Promise<unknown> = apply({ type: 'app-restarted' })
 
   const view = (): NewCardsView => ({
-    page: pageFor(saved_.state, saved_.copy && saved_.copy.own !== true ? saved_.copy.madeOn ?? null : null),
+    page: pageFor(saved_.state, copyDate(saved_.copy)),
     progress: saved_.state.phase === 'working' ? saved_.state.progress : null,
     // The speed results are not measured from this flow yet (see the work log): null until they are.
     compare: null,
@@ -876,7 +882,7 @@ export interface RealDeps {
   /** The composed-job writer is on when the flashing switch is on. */
   flashingEnabled?: boolean
   /**
-   * The write switch. Left out by the app (so NEW_CARDS_WRITES_ENABLED, false, decides). Tests pass true to reach the
+   * The write switch. Left out by the app (so NEW_CARDS_WRITES_ENABLED decides). Tests pass true to reach the
    * real work with a fake helper; nothing in the app passes it.
    */
   writesEnabled?: boolean

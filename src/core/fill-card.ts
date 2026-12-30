@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto'
 import { ListBuilder, pathProblem, readList, writeList, type ListEntry } from './file-list'
 import { checkCopyRecord, openGamesPartition, type FillSource } from './fill-source'
-import { createReadStream, type Stats } from 'node:fs'
+import { createReadStream, existsSync, type Stats } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, statfs } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { consoleInfo, consoleName } from './consoles'
@@ -517,8 +517,8 @@ export async function planFillFromCopy(copyFile: string, targetRoot: string, opt
     if (!isAbsolute(targetRoot)) return refuse('The new card could not be found.')
     if (!isAbsolute(copyFile)) return refuse('Choose the copy file again.')
     if (!(await realpath(targetRoot).catch(() => null))) return refuse("The card's games folder couldn't be opened.")
-    // A copy the person had has no record beside it, and nothing may be written beside it (issue #365): it is read as it is.
-    if (!options.ownCopy) {
+    // A copy the person had may have no record beside it (issue #365): it is read as it is. A record that is there counts.
+    if (!options.ownCopy || existsSync(`${copyFile}.json`)) {
       const record = await checkCopyRecord(copyFile)
       if (!record.ok) return refuse(record.reason)
     }
