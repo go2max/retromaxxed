@@ -45,6 +45,12 @@ export type PictureOutcome =
       reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games' | 'effect-not-listed' | 'card-file-list'
     }
 
+/** The next "did you like it?" question. `game` is the card-relative id, sent back as it is. Never a path. */
+export type PlayQuestion =
+  | { status: 'ask'; game: string; title: string; console: string }
+  | { status: 'none' }
+  | { status: 'off' }
+
 export type PlaysSync = { status: 'written' } | { status: 'skipped' } | { status: 'failed'; reason: 'card-file-list' } | Busy
 
 export interface PictureImage {
@@ -181,6 +187,13 @@ export const handheldApi = {
   suggestPlay: (id: string): Promise<Suggestion | null | Busy> => ipcRenderer.invoke('plays:suggest', id),
   /** Writes badges and suggestions for the handheld to show, when recording is on. Quiet: it does nothing while another job runs. */
   syncPlays: (id: string): Promise<PlaysSync | null> => ipcRenderer.invoke('plays:sync', id),
+  /** The next new game to ask about, or none. Answers are kept on this computer, not on the card. */
+  playQuestion: (id: string): Promise<PlayQuestion | null> => ipcRenderer.invoke('plays:question', id),
+  /** Records an answer for a game the card has played. Returns false when the game is not one of them. */
+  answerPlayQuestion: (id: string, game: string, choice: 'keep' | 'close' | 'aside' | 'move'): Promise<boolean> =>
+    ipcRenderer.invoke('plays:answer', id, game, choice),
+  /** Turns the new-game questions on or off, for every card. */
+  setPlayQuestions: (id: string, on: boolean): Promise<boolean> => ipcRenderer.invoke('plays:questions-switch', id, on),
   /** The menu's own start counts and dates from each game list. Only reads. Kept apart from play times. */
   readMenuStats: (id: string): Promise<MenuStats | null> => ipcRenderer.invoke('menustats:read', id),
   /** Saves those counts as a CSV the person picks. The card is only read. */

@@ -7,8 +7,17 @@ import { HelpWithPage, ToolProblemHelp } from '../help/HelpWord'
 import { PROBLEM_TEXT } from '../../../core/help-problems'
 import './tools.css'
 
+/** A game handed from another screen to a tool that takes games (Collections). Id and names only. */
+export interface HandedGame {
+  id: string
+  title: string
+  console: string
+}
+
 export interface ToolScreenProps {
   driveId: string
+  /** Games chosen on another screen, when the tool was opened for them. Only tools that take games use it. */
+  picked?: HandedGame[]
   /** Runs one of the tool's actions in the main process. */
   run: (action: string, args?: unknown) => Promise<ToolResult>
   cancel: () => void
@@ -53,7 +62,7 @@ export function ToolsTab({
   /** A tool to open at once, asked for by the Help tab. */
   startTool?: string | null
   /** The same from another screen, as a new object each time. Only a known tool opens. */
-  request?: { id: string } | null
+  request?: { id: string; picked?: HandedGame[] } | null
 }) {
   const [openId, setOpenId] = useState<string | null>(startTool)
   // Tells the card page that a tool is open, so only the tool shows its own "Help with this page" (see Report.tsx).
@@ -147,7 +156,7 @@ export function ToolsTab({
           <HelpWithPage page={open.id} />
           <ToolProblemHelp />
         </div>
-        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
+        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }
