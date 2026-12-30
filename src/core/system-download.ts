@@ -480,6 +480,31 @@ export function digestNote(checks: readonly PartCheck[]): string {
   return `Checked: ${ok} of ${checks.length} parts match their SHA-256 from GitHub. Not checked, no digest from GitHub: ${missing.join(', ')}. ${ok > 0 ? proof : ''}`.trim()
 }
 
+/**
+ * Reads a body until it ends or the signal fires. A body does not always end or fail when its request is
+ * aborted (seen with fetch on macOS), so waiting for its next piece could last forever: the wait ends when
+ * the signal fires, and the body is closed.
+ */
+export async function* untilAborted(body: AsyncIterable<Uint8Array>, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+  const it = body[Symbol.asyncIterator]()
+  let onAbort = () => {}
+  const aborted = new Promise<'aborted'>((resolve) => {
+    onAbort = () => resolve('aborted')
+    if (signal.aborted) resolve('aborted')
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    for (;;) {
+      const next = await Promise.race([it.next(), aborted])
+      if (next === 'aborted' || next.done) return
+      yield next.value
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+    void Promise.resolve(it.return?.()).catch(() => undefined)
+  }
+}
+
 /** Downloads one file. Returns null when it is complete, or the stop. */
 async function downloadOne(transport: Transport, folder: string, file: ProbedFile, options: Options, user: AbortSignal): Promise<Failure | null> {
   const finalPath = `${folder}/${file.name}`
@@ -546,7 +571,7 @@ async function downloadOne(transport: Transport, folder: string, file: ProbedFil
   let stop: Failure | null = null
   let sinceSave = 0
   try {
-    for await (const chunk of reply.body) {
+    for await (const chunk of untilAborted(reply.body, options.signal)) {
       if (options.signal.aborted) {
         stop = { ok: false, stop: user.aborted ? 'paused' : 'lost', name: file.name }
         break
@@ -566,11 +591,18 @@ async function downloadOne(transport: Transport, folder: string, file: ProbedFil
       have += chunk.length
       sinceSave += chunk.length
       options.onProgress?.({ name: file.name, done: have, size: file.sizeBytes })
+      // A pause pressed during this piece stops here, without waiting for the next piece of the file.
+      if (options.signal.aborted) {
+        stop = { ok: false, stop: user.aborted ? 'paused' : 'lost', name: file.name }
+        break
+      }
       if (sinceSave >= SAVE_EVERY) {
         sinceSave = 0
         await writeState(statePath, { ...state, bytes: have })
       }
     }
+    // The read ended because of a pause or a stall, not because the file was complete.
+    if (!stop && options.signal.aborted) stop = { ok: false, stop: user.aborted ? 'paused' : 'lost', name: file.name }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code
     stop = { ok: false, stop: user.aborted ? 'paused' : code === 'ENOSPC' ? 'no-space' : 'lost', name: file.name }
