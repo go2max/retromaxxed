@@ -29,6 +29,8 @@ export interface ToolScreenProps {
   onUnsaved?: (unsaved: boolean) => void
   /** How the tool was asked to start: "choose" opens its file dialog, "dropped" plans the files dropped on the Games tab. */
   start?: ToolStart
+  /** Changes with each request from another screen, so each request starts the tool once. */
+  startId?: object
 }
 
 /** A start asked for by another screen. Only "Add games" uses one. */
@@ -161,7 +163,7 @@ export function ToolsTab({
           <HelpWithPage page={open.id} />
           <ToolProblemHelp />
         </div>
-        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} start={request && request.id === open.id ? request.start : undefined} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
+        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} start={request && request.id === open.id ? request.start : undefined} startId={request && request.id === open.id ? request : undefined} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }

@@ -87,13 +87,14 @@ interface Outcome {
   notCopied?: string[]
   undo?: string | null
   savedBytes?: number
+  undoable?: boolean
 }
 
 /** Sizes a person reads: KB under 1 MB, MB under 1 GB, GB after that. */
 const mb = (bytes: number) =>
   bytes < 1e6 ? `${Math.max(1, Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 
-function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
+function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreenProps) {
   const help = useHelpLevel()
   // "Do it for me" shows the filled-in console with its reason and a Change control. Until the person has answered,
   // or in "Let me decide", every choice is shown open.
@@ -106,6 +107,10 @@ function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
   // Files chosen to copy anyway, by item id. Only for this plan: a new choose clears it.
   const [anyway, setAnyway] = useState<number[]>([])
   const [message, setMessage] = useState<string | null>(null)
+  // True when the plan came from a drop: the first step is then not shown again.
+  const [dropMode, setDropMode] = useState(false)
+  // A drop that came while a copy runs: it is looked at when the copy ends.
+  const waitingDrop = useRef(false)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
   // Off unless the person ticks it. The copy never waits for the test.
@@ -139,25 +144,52 @@ function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
   }
 
   // Starts once, as the Games tab asked: its file dialog, or the files it staged from a drop.
-  const started = useRef(false)
+  // Each request from the Games tab is a new object (startId), so each one starts the tool once.
   useEffect(() => {
-    if (started.current || start === undefined) return
-    started.current = true
+    if (start === undefined) return
     void choose(null, start === 'dropped')
-    // Only on the first show: a request is used once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [start])
+  }, [startId])
 
   /** A drop on this screen: the main process stages the paths (the window gets none back), then the plan shows them added. */
   const dropHere = async () => {
-    if (busy || progress !== null) return
     const staged = await window.studio.dropGames(driveId)
     if (!staged.ok) {
       setMessage(staged.reason)
       return
     }
+    if (busy || progress !== null) {
+      waitingDrop.current = true
+      setMessage('A copy is running. The files you dropped are looked at when it ends.')
+      return
+    }
     await choose(null, true)
   }
+
+  /** Takes back the last copy (through History, in the main process). */
+  const undo = async () => {
+    setBusy(true)
+    const value = explain(await run('undo'))
+    setBusy(false)
+    if (!value) return
+    setOutcome({ status: value.status === 'done' ? 'undone' : 'refused', message: value.message ?? value.reason })
+  }
+
+  /** Back to an empty screen for the next drop. Nothing is kept from the last one. */
+  const dropMore = () => {
+    setOutcome(null)
+    setPlan(null)
+    setDropMode(false)
+    setMessage('Drop more games here, or choose files.')
+  }
+
+  /** Runs a drop that waited for the copy to end. */
+  const afterCopy = () => {
+    if (!waitingDrop.current) return
+    waitingDrop.current = false
+    void choose(null, true)
+  }
+
 
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!Array.from(event.dataTransfer.types).includes('Files')) return
@@ -174,6 +206,7 @@ function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
     setBusy(true)
     setMessage(null)
     setOutcome(null)
+    setDropMode(fromDrop)
     const args = { ...(partition === null ? {} : { partition }), ...(fromDrop ? { fromDrop: true } : {}) }
     const value = explain(await run('choose', args))
     setBusy(false)
@@ -232,14 +265,15 @@ function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
     setTests(null)
     const value = explain(await run('copy', { planId: plan.planId, choices, zipFolders, anyway, testAfter }))
     setBusy(false)
-    if (!value) return
+    if (!value) return afterCopy()
     if (value.status === 'refused') {
       setMessage(value.reason ?? 'Nothing was copied.')
-      return
+      return afterCopy()
     }
     setOutcome(value)
     setPlan(null)
     if (testAfter && (value.status === 'done' || value.status === 'partly')) setTests({ status: 'running', done: 0, total: 0 })
+    afterCopy()
   }
 
   const canTest = plan?.items.some((i) => i.status === 'ready' && TESTABLE_GAME.test(i.to ?? '')) ?? false
@@ -253,23 +287,33 @@ function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
     return m.set(i.console ?? '', t)
   }, new Map<string, { name: string; count: number; bytes: number }>()).values()]
 
+  // Not copied, by kind, with a count: a warned file, a file already on the card, and any other refusal.
+  const warnedCount = plan?.items.filter((i) => i.copyAnyway && !i.chosen).length ?? 0
+  const refusedItems = plan?.items.filter((i) => i.status === 'refused' && !(i.copyAnyway && !i.chosen)) ?? []
+  const alreadyCount = refusedItems.filter((i) => /already on the card/.test(i.reason ?? '')).length
+  const otherRefused = refusedItems.length - alreadyCount
+  const openQuestions = plan?.needChoice.reduce((n, need) => n + need.files, 0) ?? 0
+  const addCount = readyNames.length
+
   return (
     <div className="importer" onDragOver={onDragOver} onDrop={onDrop}>
       <section className="importer-step">
-        <h3>Choose files</h3>
-        <p className="muted">
-          Pick your game files. They are copied to the right console folder on the card. Your originals stay where they are.
-        </p>
-        <button type="button" className={plan ? 'outline' : 'primary'} onClick={() => void choose(null)} disabled={busy || progress !== null}>
-          Choose files
-        </button>
-        {openTool && (
-          <p className="muted">
-            Or copy a whole folder of consoles, with saves and pictures:{' '}
-            <button type="button" className="link" onClick={() => openTool('fill-from-folder')}>
-              A whole folder
+        {!dropMode && (
+          <>
+            <h3>Choose files</h3>
+            <p className="muted">Pick your game files. They are sorted into the right console folder on the card. Your originals stay where they are.</p>
+            <button type="button" className={plan ? 'outline' : 'primary'} onClick={() => void choose(null)} disabled={busy || progress !== null}>
+              Choose files
             </button>
-          </p>
+            {openTool && (
+              <p className="muted">
+                Or add a whole folder of consoles, with saves and pictures:{' '}
+                <button type="button" className="link" onClick={() => openTool('fill-from-folder')}>
+                  A whole folder
+                </button>
+              </p>
+            )}
+          </>
         )}
         {partitions && (
           <div className="importer-partitions">
@@ -291,13 +335,9 @@ function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
       </section>
 
       {plan && (
-        <section className="importer-step" aria-label="Preview">
-          <h3>Preview</h3>
-          <p className="muted">
-            Games partition: {plan.partition}. Free space {mb(plan.freeBytes)}.{plan.readyCount > 0 && ` The copy needs ${mb(plan.neededBytes)}, including 64 MB kept free.`}
-          </p>
+        <section className="importer-step" aria-label="Games to add">
+          <h3>{dropMode ? 'Add these games' : 'Preview'}</h3>
           {plan.blocked && <p className="warning">{plan.blocked}</p>}
-          {plan.leftOutLine && <p className="muted small">{plan.leftOutLine}</p>}
           {totals.length > 0 && (
             <ul className="importer-totals">
               {totals.map((t) => (
@@ -307,135 +347,170 @@ function Screen({ driveId, run, progress, openTool, start }: ToolScreenProps) {
               ))}
             </ul>
           )}
-          {plan.typeChoices.map((type) => {
-            const open = technical || openTypes[type.ext] === true
-            const selectId = `console-${type.ext}`
-            if (!open) {
-              return (
-                <div key={`type-${type.ext}`} className="importer-choice filled-in">
-                  <p>
-                    {type.files === 1 ? 'One' : type.files} {type.ext} file{type.files === 1 ? ' goes' : 's go'} to <strong>{type.name}</strong>.
-                  </p>
-                  {type.reason && <p className="muted small">{type.reason}</p>}
-                  <button type="button" className="link" onClick={() => setOpenTypes({ ...openTypes, [type.ext]: true })}>
-                    Change
-                  </button>
-                </div>
-              )
-            }
-            return (
-              <div key={`type-${type.ext}`} className="importer-choice">
-                <label htmlFor={selectId}>Console for {type.ext} files</label>
-                <select id={selectId} value={choices[type.ext] ?? type.folder} onChange={(e) => pick(type.ext, e.target.value)}>
-                  {type.options.map((o) => (
-                    <option key={o.folder} value={o.folder}>
-                      {o.name}
-                    </option>
-                  ))}
-                </select>
-                {type.reason && <p className="muted small">{type.reason}</p>}
-              </div>
-            )
-          })}
-          {plan.needChoice.map((need) => (
-            <div key={need.ext} className="importer-choice">
-              <label htmlFor={`type-${need.ext}`}>
-                {need.files === 1 ? 'One' : need.files} {need.ext} file{need.files === 1 ? '' : 's'}: which console is this?
-              </label>
-              <select id={`type-${need.ext}`} value={choices[need.ext] ?? ''} onChange={(e) => pick(need.ext, e.target.value)}>
-                <option value="" disabled>
-                  Choose a console
-                </option>
-                {need.options.map((o) => (
-                  <option key={o.folder} value={o.folder}>
-                    {o.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ))}
-          <ul className="importer-list">
-            {plan.items.map((item) => (
-              <li key={item.id} className={`importer-item importer-${item.status}`}>
-                <div className="importer-head">
-                  <span className="importer-name">{item.name}</span>
-                  <span className="muted small">
-                    {mb(item.bytes)}
-                    {item.group ? ` · in ${item.group}` : ''}
-                  </span>
-                </div>
-                <span className="small">
-                  {item.status === 'ready' && `Goes to ${item.console} (${item.to}).`}
-                  {item.status === 'ready' && technical && item.folderReason && ` ${item.folderReason}`}
-                  {item.status === 'needs-choice' && (item.reason ?? 'Needs a console chosen above.')}
-                  {item.status === 'refused' && `Not copied: ${item.reason}`}
-                </span>
-                {item.zipKept && <p className="muted small">Stays as it is: {item.zipKept}</p>}
-                {item.warning && <p className="warning small">{item.warning}</p>}
-                {item.copyAnyway && (
-                  <div className="importer-anyway">
-                    <p className="muted small">A warning can be a false alarm. Copy it only when you know where the file is from.</p>
-                    <button type="button" className="outline" onClick={() => toggleAnyway(item.id)} disabled={busy}>
-                      {item.chosen ? 'Take back' : 'Copy anyway'}
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {plan.zipOffers.length > 0 && (
-            <div className="importer-zip">
-              <h4>Save room</h4>
-              {plan.zipOffers.map((offer) => (
-                <div key={`zip-${offer.folder}`} className="importer-zip-row">
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={offer.chosen}
-                      disabled={busy}
-                      onChange={(e) => toggleZip(offer.folder, e.target.checked)}
-                    />{' '}
-                    Store {offer.files === 1 ? 'the' : offer.files} {offer.name} {offer.files === 1 ? 'game' : 'games'} as .zip
-                  </label>
-                  {offer.chosen && offer.zippedFiles > 0 && (
-                    <p className="muted small">
-                      Measured: {offer.zippedFiles} {offer.zippedFiles === 1 ? 'game' : 'games'} stored as .zip, {mb(offer.savedBytes)} less on the card ({offer.savedPercent} % smaller). Each zip was unpacked again and checked byte by byte.
-                    </p>
-                  )}
-                  {offer.chosen && offer.zippedFiles === 0 && (
-                    <p className="muted small">None of these could be stored as .zip, so each stays as it is. The reason is on its line.</p>
-                  )}
-                </div>
-              ))}
-              <p className="muted small">This saves space on the card only. Games do not start faster.</p>
+          {plan.readyCount > 0 && (
+            <p className="muted small">
+              Free space {mb(plan.freeBytes)}. The copy needs {mb(plan.neededBytes)}, including 64 MB kept free.
+            </p>
+          )}
+          {plan.leftOutLine && <p className="muted small">{plan.leftOutLine}</p>}
+          {warnedCount > 0 && (
+            <p className="small">
+              {warnedCount} {warnedCount === 1 ? 'file is' : 'files are'} warned by a scanner, so not added. See Show each file to add one anyway.
+            </p>
+          )}
+          {alreadyCount > 0 && <p className="small">{alreadyCount} already on the card, not added.</p>}
+          {otherRefused > 0 && <p className="small">{otherRefused} not added. See Show each file for the reason.</p>}
+
+          {plan.readyCount > 0 && (
+            <div className="importer-add">
+              <button type="button" className="primary" onClick={() => void copy()} disabled={busy || plan.blocked !== null}>
+                Add {addCount} {addCount === 1 ? 'game' : 'games'}
+              </button>
             </div>
           )}
-          <p className="muted small">
-            {plan.readyCount} of {plan.items.length} ready to copy.
-          </p>
-          {plan.readyCount > 0 && canTest && (
-            <div className="importer-test">
-              <label>
-                <input type="checkbox" checked={testAfter} onChange={(e) => setTestAfter(e.target.checked)} /> Test the games after the copy
-              </label>
+
+          {openQuestions > 0 && (
+            <div className="importer-questions">
+              <h4>Open questions</h4>
+              {plan.needChoice.map((need) => (
+                <div key={need.ext} className="importer-choice">
+                  <label htmlFor={`type-${need.ext}`}>
+                    {need.files === 1 ? 'One' : need.files} {need.ext} file{need.files === 1 ? '' : 's'}: which console is this?
+                  </label>
+                  <select id={`type-${need.ext}`} value={choices[need.ext] ?? ''} onChange={(e) => pick(need.ext, e.target.value)}>
+                    <option value="" disabled>
+                      Choose a console
+                    </option>
+                    {need.options.map((o) => (
+                      <option key={o.folder} value={o.folder}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
               <p className="muted small">
-                Runs in the background, about a minute a game, on a copy. Nothing waits for it, and the copy is not changed by it.
+                {openQuestions === 1 ? 'This file is' : `${openQuestions} files are`} not added yet. Answer and {openQuestions === 1 ? 'it is' : 'they are'} added with the rest.
               </p>
             </div>
           )}
-          {plan.readyCount > 0 && (
-            <button type="button" className="primary" onClick={() => void copy()} disabled={busy || plan.blocked !== null || plan.needChoice.length > 0}>
-              Add {readyNames.length} {readyNames.length === 1 ? 'game' : 'games'}
-            </button>
-          )}
+
+          <details className="importer-details">
+            <summary>Show each file</summary>
+            {plan.typeChoices.map((type) => {
+              const open = technical || openTypes[type.ext] === true
+              const selectId = `console-${type.ext}`
+              if (!open) {
+                return (
+                  <div key={`type-${type.ext}`} className="importer-choice filled-in">
+                    <p>
+                      {type.files === 1 ? 'One' : type.files} {type.ext} file{type.files === 1 ? ' goes' : 's go'} to <strong>{type.name}</strong>.
+                    </p>
+                    {type.reason && <p className="muted small">{type.reason}</p>}
+                    <button type="button" className="link" onClick={() => setOpenTypes({ ...openTypes, [type.ext]: true })}>
+                      Change
+                    </button>
+                  </div>
+                )
+              }
+              return (
+                <div key={`type-${type.ext}`} className="importer-choice">
+                  <label htmlFor={selectId}>Console for {type.ext} files</label>
+                  <select id={selectId} value={choices[type.ext] ?? type.folder} onChange={(e) => pick(type.ext, e.target.value)}>
+                    {type.options.map((o) => (
+                      <option key={o.folder} value={o.folder}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                  {type.reason && <p className="muted small">{type.reason}</p>}
+                </div>
+              )
+            })}
+            <ul className="importer-list">
+              {plan.items.map((item) => (
+                <li key={item.id} className={`importer-item importer-${item.status}`}>
+                  <div className="importer-head">
+                    <span className="importer-name">{item.name}</span>
+                    <span className="muted small">
+                      {mb(item.bytes)}
+                      {item.group ? ` · in ${item.group}` : ''}
+                    </span>
+                  </div>
+                  <span className="small">
+                    {item.status === 'ready' && `Goes to ${item.console} (${item.to}).`}
+                    {item.status === 'ready' && technical && item.folderReason && ` ${item.folderReason}`}
+                    {item.status === 'needs-choice' && (item.reason ?? 'Needs a console chosen above.')}
+                    {item.status === 'refused' && `Not added: ${item.reason}`}
+                  </span>
+                  {item.zipKept && <p className="muted small">Stays as it is: {item.zipKept}</p>}
+                  {item.warning && <p className="warning small">{item.warning}</p>}
+                  {item.copyAnyway && (
+                    <div className="importer-anyway">
+                      <p className="muted small">A warning can be a false alarm. Copy it only when you know where the file is from.</p>
+                      <button type="button" className="outline" onClick={() => toggleAnyway(item.id)} disabled={busy}>
+                        {item.chosen ? 'Take back' : 'Copy anyway'}
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {plan.zipOffers.length > 0 && (
+              <div className="importer-zip">
+                <h4>Save room</h4>
+                {plan.zipOffers.map((offer) => (
+                  <div key={`zip-${offer.folder}`} className="importer-zip-row">
+                    <label>
+                      <input type="checkbox" checked={offer.chosen} disabled={busy} onChange={(e) => toggleZip(offer.folder, e.target.checked)} />{' '}
+                      Store {offer.files === 1 ? 'the' : offer.files} {offer.name} {offer.files === 1 ? 'game' : 'games'} as .zip
+                    </label>
+                    {offer.chosen && offer.zippedFiles > 0 && (
+                      <p className="muted small">
+                        Measured: {offer.zippedFiles} {offer.zippedFiles === 1 ? 'game' : 'games'} stored as .zip, {mb(offer.savedBytes)} less on the card ({offer.savedPercent} % smaller). Each zip was unpacked again and checked byte by byte.
+                      </p>
+                    )}
+                    {offer.chosen && offer.zippedFiles === 0 && (
+                      <p className="muted small">None of these could be stored as .zip, so each stays as it is. The reason is on its line.</p>
+                    )}
+                  </div>
+                ))}
+                <p className="muted small">This saves space on the card only. Games do not start faster.</p>
+              </div>
+            )}
+            {plan.readyCount > 0 && canTest && (
+              <div className="importer-test">
+                <label>
+                  <input type="checkbox" checked={testAfter} onChange={(e) => setTestAfter(e.target.checked)} /> Test the games after the copy
+                </label>
+                <p className="muted small">Runs in the background, about a minute a game, on a copy. Nothing waits for it, and the copy is not changed by it.</p>
+              </div>
+            )}
+          </details>
         </section>
       )}
 
       {outcome && (
         <section className="importer-step" role="status">
-          <h3>{outcome.status === 'done' ? 'Games added' : 'Not finished'}</h3>
-          <p>{outcome.message}</p>
+          <h3>
+            {outcome.status === 'done'
+              ? `${outcome.copied} ${outcome.copied === 1 ? 'game' : 'games'} added`
+              : outcome.status === 'undone'
+                ? 'Taken back'
+                : 'Not finished'}
+          </h3>
+          {outcome.message && <p>{outcome.message}</p>}
           {outcome.undo && <p className="muted small">{outcome.undo}</p>}
+          {outcome.status === 'done' && (
+            <div className="importer-after">
+              <button type="button" className="outline" onClick={() => void undo()} disabled={busy}>
+                Undo
+              </button>
+              <button type="button" className="outline" onClick={dropMore} disabled={busy}>
+                Drop more
+              </button>
+            </div>
+          )}
           {tests && <CopyTests tests={tests} />}
           {outcome.status === 'done' && (
             <p className="muted small">
