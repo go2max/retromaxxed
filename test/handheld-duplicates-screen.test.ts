@@ -540,7 +540,7 @@ describe.skipIf(!linux)('the index that the duplicate groups read', () => {
     const rows = index().split('\n').filter((l) => l.startsWith('G\thome\tsnes\tSuper Game'))
     expect(rows.find((l) => l.includes('(Japan).sfc'))!.split('\t').slice(5)).toEqual(['0', '1'])
     expect(rows.find((l) => l.includes('(USA).sfc'))!.split('\t').slice(5)).toEqual(['0', '0'])
-    expect(index().split('\n')[0]).toBe('H\trk3326-studio-find\t2')
+    expect(index().split('\n')[0]).toBe('H\trk3326-studio-find\t3')
   })
 
   it('a name with a tab is listed, but its size and save are unknown, so it is never grouped', () => {
