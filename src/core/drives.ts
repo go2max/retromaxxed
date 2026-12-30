@@ -33,12 +33,13 @@ interface LsblkDevice {
   model: string | null
   label: string | null
   fstype: string | null
+  uuid?: string | null
   mountpoints?: (string | null)[]
   children?: LsblkDevice[]
 }
 
 async function listLinux(): Promise<Drive[]> {
-  const columns = 'NAME,PATH,SIZE,TYPE,RM,HOTPLUG,TRAN,MODEL,LABEL,FSTYPE,MOUNTPOINTS'
+  const columns = 'NAME,PATH,SIZE,TYPE,RM,HOTPLUG,TRAN,MODEL,LABEL,FSTYPE,MOUNTPOINTS,UUID'
   const { stdout } = await run('lsblk', ['--json', '--bytes', '--output', columns], OPTIONS)
   return parseLsblk(stdout)
 }
@@ -61,7 +62,8 @@ export function parseLsblk(json: string): Drive[] {
           filesystem: p.fstype,
           size: p.size,
           mountPath: p.mountpoints?.find((m): m is string => !!m && m !== '[SWAP]') ?? null,
-          device: p.path
+          device: p.path,
+          volumeId: p.uuid && p.uuid.trim() !== '' ? p.uuid.trim() : null
         }))
       }
     })

@@ -7,6 +7,7 @@ import { ToolBusyError, type MainTool, type ToolAction, type ToolContext, type T
 import { CardBlockedError, CardBusyError, claimForChange, runCardChange } from '../core/tool-change'
 import { gateCardWrite } from './write-gate'
 import { appLocks } from './app-busy'
+import { checkSameCard } from '../core/card-mark'
 import type { Drive } from '../core/types'
 import { cardsHolding, PickedPaths } from '../core/picked-paths'
 
@@ -157,6 +158,9 @@ export function registerTools(host: ToolHost): void {
       // The one way a tool changes the card: the card's check is asked first, then the claims are taken (see tool-change.ts).
       async change(task) {
         line.changed = true
+        // The card in the slot must still be the one this run started on, before every change (a swap mid-run stops it).
+        const same = checkSameCard(drive, await host.findDrive(drive.id))
+        if (!same.ok) throw new CardBlockedError(same.sentence)
         // Checked before the claim, so a check that reads the card holds nothing.
         const others = cardsHolding(picked.all(), drive, await host.listCards())
         return runCardChange(task, {
