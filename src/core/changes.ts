@@ -3772,10 +3772,14 @@ interface JudgedFree {
   kept: FreeKept[]
 }
 
-/** True when the old place of a set-aside file holds the same plain file (size and time) the record says was moved. */
-async function oldPlaceHolds(root: string, step: MoveStep): Promise<boolean> {
+/**
+ * What is at a set-aside file's old place: 'empty', 'same' (the same plain file, by size and time, as the record says was
+ * moved), or 'other' (something else). Reads only.
+ */
+async function oldPlaceState(root: string, step: MoveStep): Promise<'empty' | 'same' | 'other'> {
   const info = await lstatOrNull(absOf(root, step.from)).catch(() => null)
-  return info !== null && info.isFile() && info.size === step.bytes && Math.abs(info.mtimeMs - step.modifiedMs) <= MTIME_TOLERANCE_MS
+  if (info === null) return 'empty'
+  return info.isFile() && info.size === step.bytes && Math.abs(info.mtimeMs - step.modifiedMs) <= MTIME_TOLERANCE_MS ? 'same' : 'other'
 }
 
 /** Sorts a record's archived files into delete and keep. Only reads, and never follows a link. */
@@ -3784,6 +3788,15 @@ async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree
   const onlyCopies: MoveStep[] = []
   const kept: FreeKept[] = []
   const prefix = `${STUDIO}/archive/${record.id}/`
+  // A record without the stopped mark is in a mixed state when some files are back at their old place while others are
+  // still in the archive. Then the archive copies are only copies, and the person confirms them. A plain set-aside is not.
+  let placed = false
+  let archived = false
+  for (const step of record.steps) {
+    if ((await lstatOrNull(absOf(root, step.from)).catch(() => null)) !== null) placed = true
+    if ((await lstatOrNull(absOf(root, step.to)).catch(() => null)) !== null) archived = true
+  }
+  const mixed = placed && archived
   for (const step of record.steps) {
     const name = baseName(step.from)
     const why = freeKeepReason(step)
@@ -3807,10 +3820,11 @@ async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree
         kept.push({ path: step.from, reason: `${name} is not a plain file, so it stays.` })
       } else if (info.size !== step.bytes || Math.abs(info.mtimeMs - step.modifiedMs) > MTIME_TOLERANCE_MS) {
         kept.push({ path: step.from, reason: `${name} has changed since it was set aside, so it stays.` })
-      } else if (await oldPlaceHolds(root, step)) {
-        remove.push(step)
       } else {
-        onlyCopies.push(step)
+        const place = await oldPlaceState(root, step)
+        if (place === 'same') remove.push(step)
+        else if (place === 'other' || mixed) onlyCopies.push(step)
+        else remove.push(step)
       }
     } catch {
       // A folder that is a link, or a read that failed: say so, and keep the file. Never guess that it is gone.

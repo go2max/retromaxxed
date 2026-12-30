@@ -207,10 +207,14 @@ function UndoResult({ result }: { result: { changeId: string; outcome: UndoOutco
     case 'partial':
       return (
         <div className="callout result">
-          <p>
-            {fileCount(outcome.files)} {outcome.files === 1 ? 'was' : 'were'} put back. {outcome.left.length.toLocaleString()} couldn't
-            be:
-          </p>
+          {outcome.files === 0 ? (
+            <p>Nothing was put back. These couldn't be undone yet:</p>
+          ) : (
+            <p>
+              {fileCount(outcome.files)} {outcome.files === 1 ? 'was' : 'were'} put back. {outcome.left.length.toLocaleString()} couldn't
+              be:
+            </p>
+          )}
           <ul className="missed">
             {outcome.left.slice(0, SHOWN_LEFT).map((item) => (
               <li key={item.path}>
@@ -373,6 +377,9 @@ function Row({ change, changes, folded = false }: { change: ChangeRecord; change
         <span className="muted small block">
           {WHEN.format(new Date(change.created))} · {fileCount(change.files)} · {formatSize(change.bytes)}
         </span>
+        {change.undoStopped === true && (
+          <span className="muted small block">Some files went back before it stopped. Try again puts the rest back.</span>
+        )}
         {confirm && (
           <div
             className="confirm"
@@ -383,7 +390,13 @@ function Row({ change, changes, folded = false }: { change: ChangeRecord; change
               }
             }}
           >
-            <p>{change.removes ? `Remove ${fileCount(change.files)}?` : `Put ${fileCount(change.files)} back?`}</p>
+            <p>
+              {change.undoStopped === true
+                ? 'Put the rest back?'
+                : change.removes
+                  ? `Remove ${fileCount(change.files)}?`
+                  : `Put ${fileCount(change.files)} back?`}
+            </p>
             <div className="inline-actions">
               <button type="button" className="outline" autoFocus onClick={() => changes.setConfirming(null)}>
                 Cancel

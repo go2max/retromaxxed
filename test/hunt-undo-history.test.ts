@@ -74,9 +74,9 @@ async function filesUnder(dir: string): Promise<string[]> {
   await walk('')
   return out
 }
-async function allConfirmed(id: string): Promise<{ word: 'DELETE'; confirmed: string[] }> {
+async function onlyCopiesOf(id: string): Promise<string[]> {
   const preview = await planFreeSpace(drive, id)
-  return { word: 'DELETE', confirmed: preview.status === 'ok' ? preview.preview.onlyCopies.map((f) => f.path) : [] }
+  return preview.status === 'ok' ? preview.preview.onlyCopies.map((f) => f.path) : ['<not ok>']
 }
 
 describe('undo gives back the same bytes', () => {
@@ -121,6 +121,30 @@ describe('undo gives back the same bytes', () => {
 })
 
 describe('free up space', () => {
+  it('a plain set-aside (every file in the archive, old places empty) asks nothing extra', async () => {
+    await write('gba/Beta (USA).zip', 'beta rom')
+    const plan = await planArchive(drive, ['gba/Beta (USA).zip'])
+    expect(await applyPlan(drive, plan)).toMatchObject({ status: 'done' })
+    const preview = await planFreeSpace(drive, plan.id)
+    expect(preview.status === 'ok' && preview.preview.onlyCopies).toEqual([])
+    expect(await freeSpace(drive, plan.id, 'DELETE')).toMatchObject({ status: 'done', removed: ['gba/Beta (USA).zip'] })
+  })
+
+  it('a mixed old record (one file back, one still in the archive) asks about the archive copy', async () => {
+    await write('gba/Alpha (USA).zip', 'alpha rom')
+    await write('gba/Beta (USA).zip', 'beta rom')
+    const plan = await planArchive(drive, ['gba/Alpha (USA).zip', 'gba/Beta (USA).zip'])
+    expect(await applyPlan(drive, plan)).toMatchObject({ status: 'done' })
+    // Alpha is back at its old place by hand; Beta is still in the archive.
+    const { rename } = await import('node:fs/promises')
+    await rename(join(games, STUDIO, 'archive', plan.id, 'gba', 'Alpha (USA).zip'), join(games, 'gba', 'Alpha (USA).zip'))
+    const preview = await planFreeSpace(drive, plan.id)
+    expect(preview.status === 'ok' && preview.preview.files).toEqual([])
+    expect(await onlyCopiesOf(plan.id)).toEqual(['gba/Beta (USA).zip'])
+    expect(await freeSpace(drive, plan.id, 'DELETE')).toMatchObject({ status: 'done', removed: [] })
+    expect((await readFile(join(games, STUDIO, 'archive', plan.id, 'gba', 'Beta (USA).zip'))).toString()).toBe('beta rom')
+  })
+
   it('a set-aside whose undo stopped part way is marked, is not freeable, and frees nothing', async () => {
     await write('gba/Alpha (USA).zip', 'alpha rom')
     await write('gba/Beta (USA).zip', 'beta rom')
@@ -132,7 +156,7 @@ describe('free up space', () => {
     expect(undo).toMatchObject({ status: 'partial', files: 1 })
     const listed = (await listChanges(drive)).find((c) => c.id === plan.id)
     expect(listed).toMatchObject({ undoStopped: true, freeable: false })
-    expect(await freeSpace(drive, plan.id, await allConfirmed(plan.id))).toEqual({ status: 'failed', reason: 'not-freeable' })
+    expect(await freeSpace(drive, plan.id, { word: 'DELETE', confirmed: await onlyCopiesOf(plan.id) })).toEqual({ status: 'failed', reason: 'not-freeable' })
     expect((await readFile(join(games, STUDIO, 'archive', plan.id, 'gba', 'Beta (USA).zip'))).toString()).toBe('beta rom')
   })
 
@@ -161,7 +185,7 @@ describe('free up space', () => {
     expect(preview.status === 'ok' && preview.preview.kept.map((k) => k.reason)).toEqual([
       'Beta (USA).zip has changed since it was set aside, so it stays.'
     ])
-    expect(await freeSpace(drive, plan.id, await allConfirmed(plan.id))).toMatchObject({ status: 'done', removed: [] })
+    expect(await freeSpace(drive, plan.id, { word: 'DELETE', confirmed: await onlyCopiesOf(plan.id) })).toMatchObject({ status: 'done', removed: [] })
     expect((await readFile(archived)).toString()).toBe('beta rom')
   })
 })
