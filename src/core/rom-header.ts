@@ -62,16 +62,16 @@ function codeOf(bytes: Buffer): string | null {
   return /^[A-Za-z0-9]{2,8}$/.test(text) ? text : null
 }
 
-const GB_LOGO = Buffer.from(
-  'CEED6666CC0D000B03730083000C000D0008111F8889000EDCCC6EE6DDDDD999BBBB67636E0EECCCDDDC999FBBB9333E',
-  'hex'
-)
+// Built when first used, not at load: the window loads this module, and Buffer does not exist there.
+function gameBoyLogo(): Buffer {
+  return Buffer.from('CEED6666CC0D000B03730083000C000D0008111F8889000EDCCC6EE6DDDDD999BBBB67636E0EECCCDDDC999FBBB9333E', 'hex')
+}
 
 export async function readGameBoy(src: ByteSource): Promise<InnerResult> {
   if (src.size < 0x150) return { state: 'bad' }
   const h = await src.read(0x100, 0x50)
   if (h.length < 0x50) return { state: 'bad' }
-  if (!h.subarray(0x04, 0x34).equals(GB_LOGO)) return { state: 'bad' }
+  if (!h.subarray(0x04, 0x34).equals(gameBoyLogo())) return { state: 'bad' }
   let sum = 0
   for (let i = 0x34; i <= 0x4c; i++) sum = (sum - h[i]! - 1) & 0xff
   if (sum !== h[0x4d]) return { state: 'bad' }

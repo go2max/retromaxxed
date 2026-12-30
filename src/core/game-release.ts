@@ -15,7 +15,7 @@
  * (serial "GM xxxxxxxx-yy" at 0x180, region letters at 0xF0). Not done here: PS1 (needs the ISO directory), PSP, NES.
  */
 
-import { regionsOf } from './tag-rules'
+import { regionsOf } from './region-names'
 import {
   readDs,
   readGameBoy,
