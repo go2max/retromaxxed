@@ -23,7 +23,7 @@ import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
 import { libraryApi } from './library-api'
-import type { NewCardsView } from '../main/new-cards'
+import type { NewCardsView, PairCardInfo, PairReply, PairViews } from '../main/new-cards'
 
 /** What each card is doing (see tools.ts jobStatus). */
 export interface JobStatusView {
@@ -186,7 +186,15 @@ const newCardsApi = {
   view: (practice: boolean): Promise<NewCardsView> => ipcRenderer.invoke('newcards:view', { practice }),
   event: (event: Record<string, unknown>): Promise<NewCardsView> => ipcRenderer.invoke('newcards:event', event),
   /** Read only: were the real steps started and not finished? The start page asks before it shows its choices. */
-  status: (): Promise<{ halfway: boolean }> => ipcRenderer.invoke('newcards:status')
+  status: (): Promise<{ halfway: boolean }> => ipcRenderer.invoke('newcards:status'),
+  // Two cards at once. The look gives two proven, empty cards or null; the start takes the two ids (the system card first).
+  pairLook: (): Promise<PairCardInfo[] | null> => ipcRenderer.invoke('newcards:pair-look'),
+  pairStart: (choice: { systemId: string; gamesId: string }): Promise<{ ok: true; views: PairViews } | { ok: false; notice: string }> =>
+    ipcRenderer.invoke('newcards:pair-start', choice),
+  /** One side's event: type-erase (with the text), start, or stop. */
+  pairEvent: (event: { side: 'system' | 'games'; type: 'type-erase' | 'start' | 'stop'; text?: string }): Promise<PairReply> =>
+    ipcRenderer.invoke('newcards:pair-event', event),
+  pairView: (): Promise<PairViews | null> => ipcRenderer.invoke('newcards:pair-view')
 }
 
 const api = {
