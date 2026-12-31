@@ -37,6 +37,7 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [Make a games card](games-card.md) Set up one card for games only. Erases that card.
 - [Pictures on the card](pictures.md) The start-up picture, and making big pictures smaller.
 - [Ports](ports.md) What is on the card, and backing up or setting aside a port.
+- [Community tools](community-tools.md) Checked scripts you read before copying them to the card.
 - [The map of the card](card-map.md) The parts of a card, in order and to scale. It only looks.
 - [Download a system in the app](download-system.md) Get the system's image from its project, and check it.
 

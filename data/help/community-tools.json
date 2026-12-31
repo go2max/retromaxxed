@@ -1,0 +1,52 @@
+[
+  {
+    "id": "job-community-tools-what",
+    "kind": "job",
+    "title": "What are community tools?",
+    "also": ["community tools", "tools menu", "checked tools", "scripts from others", "tool list"],
+    "short": "A short list of tools that we have checked ourselves. Each one is a single file you can read before you copy it to the card.",
+    "body": [
+      { "type": "p", "text": "Anyone can share a script for a handheld. This list is different: a tool is on it only after someone has checked it, through a reviewed change to the project." },
+      { "type": "p", "text": "Each entry says who wrote it, its licence, where it comes from, its size, what it changes, and how to remove it. It also says whether anyone has tried it on a real handheld." },
+      { "type": "p", "text": "If the list is empty, no tool has been checked yet. Nothing is shown, and nothing can be copied." }
+    ],
+    "where": "community-tools",
+    "links": ["job-card-history-jobs"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-community-tools-copy",
+    "kind": "job",
+    "title": "How do I copy a community tool to the card?",
+    "also": ["install tool", "add tool", "copy tool", "tools folder", "download tool"],
+    "short": "Check the download, read the whole file, then press Yes, copy it to the card.",
+    "body": [
+      { "type": "p", "text": "1. Press Check the download on the tool. The app downloads the one fixed version on the list. Nothing is copied yet." },
+      { "type": "p", "text": "2. Read the full file in the box. For a zip, every text file in it is shown in full." },
+      { "type": "p", "text": "3. If the tool is not marked for the system on your card, a warning appears. Tick the box only if you know what the card runs." },
+      { "type": "p", "text": "4. Press Yes, copy it to the card. The file goes into the tools folder of the games card. History can undo it." },
+      { "type": "p", "text": "A download that doesn't match the list's size or checksum is refused. Nothing is copied." }
+    ],
+    "where": "community-tools",
+    "links": ["problem-tool-failed"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-community-tools-remove",
+    "kind": "job",
+    "title": "How do I remove a community tool?",
+    "also": ["remove tool", "delete tool", "uninstall tool", "undo tool", "update tool"],
+    "short": "Press Remove it. The app moves only the file it added out of the tools folder. Undo in History brings it back.",
+    "body": [
+      { "type": "p", "text": "The app removes only the file it copied itself, and only while that file is still the same. A file that someone changed, or one the app did not add, is left alone and the app says so." },
+      { "type": "p", "text": "A newer version on the list is offered as an update. The old file is kept in History, so Undo puts it back." },
+      { "type": "p", "text": "Removing a tool does not undo anything it already changed when it was run on the handheld." }
+    ],
+    "where": "community-tools",
+    "links": ["job-card-history-jobs"],
+    "outside": [],
+    "tried": "no"
+  }
+]

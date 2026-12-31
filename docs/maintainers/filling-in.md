@@ -144,6 +144,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/handheld-wifi-saves/compare-part.tsx` | tools | 1 text (address, optional), 1 checkbox (save states), 1 radio pair per save changed on both sides | The address the handheld reported on the card, as for Copy saves. Save states are unticked. No radio is picked | The person presses Compare the saves, then Yes. A save changed on both sides is left alone until the person picks one for it |
 | `tools/ssh-switch/tool.tsx` | tools | 1 checkbox, 1 text (address) | — | Nothing is filled in. The address is typed; the switch is never on by default and is confirmed with a tick | Always typed or ticked by the person: turning it on opens the handheld to the network |
 | `tools/theme-video/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `tools/community-tools/tool.tsx` | tools | 1 checkbox ("I know this card runs one of these systems.") | shown only after **Check the download**, when the system warning is given | Nothing is filled in. The app can't read ArkOS or dArkOS from a card yet, so it never ticks it | Never filled in: the person must tick it; without the tick, **Yes, copy it to the card** is refused |
 
 ## The handheld app's questions
 
