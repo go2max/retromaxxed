@@ -15,8 +15,7 @@
 
 **Decisions and why.**
 - The emulator line compares checksums of RetroArch and its cores. Missing or unreadable is "can't tell", never yes.
-- "System the same" means the game sits in the same system folder on both cards.
-- Wi-Fi comes from the handheld's own check file, and only when the handheld's last start is newer than it (as `wifi-check.ts` already says). Without that, it is "can't tell". The Wi-Fi light itself is not read.
+- "System the same" means the game sits in the same system folder on both cards. Wi-Fi comes from the handheld's own check file, and only when the handheld's last start is newer than it (as `wifi-check.ts` already says). Without that, it is "can't tell". The Wi-Fi light itself is not read.
 - The emulator list is written by the handheld (boot script `emulators`, also run by Facts). Its core list is a guess until checked on a handheld: dArkOS's netplay.sh takes the core from the menu.
 - The second side can be a handheld over the existing SSH pairing. Cards are listed with the window's own safety test.
 - The router route is marked "from the RetroArch guide only", because dArkOS's scripts have no router route.
