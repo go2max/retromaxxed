@@ -26,6 +26,7 @@ const pairEdits = () => [{ path: 'roms/gba/gamelist.xml', next: Buffer.from(''),
 const WRITERS: Record<string, (d: Drive) => Promise<unknown>> = {
   applyPlan: (d) => changes.applyPlan(d, { id: 'unknown-plan', title: 't', steps: [], bytes: 0, skipped: [] }),
   applyEdits: (d) => changes.applyEdits(d, { label: null, title: 't', edits: [] }),
+  applyHandheldEdits: (d) => changes.applyHandheldEdits(d, { title: 't', edits: [] }),
   applyNewFiles: (d) => changes.applyNewFiles(d, [], 'r'),
   applyStreamedFiles: (d) => changes.applyStreamedFiles(d, [], 'r'),
   applyThemeFiles: (d) => changes.applyThemeFiles(d, [], 'r'),
