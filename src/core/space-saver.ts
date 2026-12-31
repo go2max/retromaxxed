@@ -29,6 +29,8 @@ export interface SourceInput {
   sureness: Sureness
   /** Where to do it, in words, such as Tools: "Unused pictures and videos". */
   where: string
+  /** The tool to open for this line, when there is one (its id in the Tools tab). */
+  toolId?: string
   files: SpaceFile[] | null
   /** A plain sentence when something could not be checked. Null when everything was checked. */
   problem: string | null
@@ -43,6 +45,8 @@ export interface SpaceLine {
   label: string
   sureness: Sureness
   where: string
+  /** The tool to open for this line, or null when it is only done from another tab. */
+  toolId?: string | null
   status: LineStatus
   /** Bytes this line adds to the total. Files another line already counted are left out. A partial line's bytes are a floor. */
   bytes: number
@@ -120,6 +124,7 @@ function line(input: SourceInput, status: LineStatus, bytes: number, files: numb
     label: input.label,
     sureness: input.sureness,
     where: input.where,
+    toolId: input.toolId ?? null,
     status,
     bytes,
     files,
@@ -176,6 +181,7 @@ export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal, regio
       label: 'Unused pictures',
       sureness: 'safe',
       where: 'Tools, Unused pictures and videos',
+      toolId: 'unused-media',
       files: unreadable ? null : pictures,
       problem
     })
@@ -184,6 +190,7 @@ export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal, regio
       label: 'Unused videos',
       sureness: 'your-choice',
       where: 'Tools, Unused pictures and videos',
+      toolId: 'unused-media',
       files: unreadable ? null : videos,
       problem
     })
@@ -203,6 +210,7 @@ export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal, regio
       label: 'Mac leftover files',
       sureness: 'safe',
       where: 'Tools, Mac leftover files',
+      toolId: 'mac-leftovers',
       files: unreadable ? null : files,
       problem
     })
@@ -213,8 +221,11 @@ export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal, regio
   return inputs
 }
 
+/** The Tools-tab tool that does each line's work. Duplicates are done in the Games tab, so none. */
+const TOOL_FOR: Partial<Record<LineId, string>> = { 'unused-pictures': 'unused-media', 'unused-videos': 'unused-media', 'mac-leftovers': 'mac-leftovers' }
+
 function unreadableLine(id: LineId, label: string, sureness: Sureness, where: string, problem: string): SourceInput {
-  return { id, label, sureness, where, files: null, problem }
+  return { id, label, sureness, where, toolId: TOOL_FOR[id], files: null, problem }
 }
 
 function allUnreadable(reason: string): SourceInput[] {

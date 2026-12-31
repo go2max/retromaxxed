@@ -8,6 +8,9 @@ import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { currentVault, placeFailureReason, refreshPlace, registerBackupPlace } from './backup-place'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { keptCheck, keptFolderOf, keptReport } from './kept-backups'
+import type { KeptReport } from '../core/kept-backups'
+import { DIR as MY_CARDS_DIR } from './my-cards-dir'
 import { neededForFilesBackup } from '../core/backup-room'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
@@ -40,6 +43,7 @@ import { installCrashGuard, rememberCardNames, registerCrashHandlers, runForcedC
 import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
+import { createCardLookup } from './card-lookup'
 import { testCardDrives } from './test-card'
 import { dropBackgroundFor, runInBackground, setUserBusy } from './background'
 import { scanShared } from './scan-share'
@@ -72,7 +76,7 @@ import { runSelfCheckIfRequested } from './self-check'
 import { onAppQuit, registerUpdateHandlers, startUpdateChecks } from './app-update'
 import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
 import { isFlashRunning } from '../core/flash'
-import { appBusy, appLocks, claimApp, releaseApp } from './app-busy'
+import { appBusy, appLocks, claimApp, onCardLocksChanged, releaseApp } from './app-busy'
 import { moveReading } from './move'
 import { handheldChecking } from './handheld'
 import { cancelAllTools, toolRunsOn, toolsOnCard, toolsRunning } from './tools'
@@ -157,10 +161,9 @@ let runningArtCheck: { driveId: unknown; done: Promise<ArtReport | null> } | nul
 const artReferenceCache = new Map<string, ArtImage>()
 /** One reader per card, so a card is listed once and not for every picture. Replaced after each artwork check. */
 const artReaders = new Map<string, Promise<ArtReader | null>>()
-/** The card list found by the last lookup for the artwork handlers, and a lookup that is still running. */
-const ART_LOOKUP_MS = 5_000
-let artLookup: { at: number; drives: Drive[] } | null = null
-let artLookupRunning: Promise<Drive[]> | null = null
+/** The card list the read-only handlers share (card-lookup.ts). Writers and the eject never use it. */
+const cardLookup = createCardLookup(() => findCards())
+onCardLocksChanged(() => cardLookup.forget())
 
 async function findCards(): Promise<Drive[]> {
   let listed: Drive[]
@@ -180,7 +183,7 @@ async function findCards(): Promise<Drive[]> {
   return [...cards, ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
 }
 
-/** Looks the drive up again every time, so a swapped or unplugged card gives null. */
+/** Looks the drive up again every time, so a swapped or unplugged card gives null. Writers use this one. */
 async function findRawDrive(id: unknown): Promise<Drive | null> {
   return id === 'sample' ? sampleDrive : ((await findCards()).find((d) => d.id === id) ?? null)
 }
@@ -205,34 +208,13 @@ async function writeBlocked(id: unknown): Promise<boolean> {
   return !(await gateCardWrite(drive, vaultFor(drive))).ok
 }
 
-/**
- * Read-only lookup for the three artwork handlers only (art:image, art:reference, art:open-reference).
- * It reuses the last card list for up to 5 seconds, and simultaneous calls share one running lookup.
- * Backup, changes, undo, eject and everything else keep using findDrive, which looks the card up afresh.
- */
-async function findArtCards(): Promise<Drive[]> {
-  if (artLookup && Date.now() - artLookup.at < ART_LOOKUP_MS) return artLookup.drives
-  if (!artLookupRunning) {
-    const running = findCards().then(
-      (drives) => {
-        artLookup = { at: Date.now(), drives }
-        artLookupRunning = null
-        return drives
-      },
-      (error: unknown) => {
-        artLookupRunning = null
-        throw error
-      }
-    )
-    artLookupRunning = running
-  }
-  return artLookupRunning
+/** Read-only lookup, from the shared list. Only the handlers that never change a card use these. */
+async function findSharedRawDrive(id: unknown): Promise<Drive | null> {
+  return id === 'sample' ? sampleDrive : ((await cardLookup.shared()).find((d) => d.id === id) ?? null)
 }
 
-/** Like findDrive, but uses the short-lived lookup above. Only the three artwork handlers call it. */
-async function findArtDrive(id: unknown): Promise<Drive | null> {
-  if (id === 'sample') return sampleDrive ? withGamesPartition(sampleDrive) : null
-  const found = (await findArtCards()).find((d) => d.id === id) ?? null
+async function findSharedDrive(id: unknown): Promise<Drive | null> {
+  const found = await findSharedRawDrive(id)
   return found ? withGamesPartition(found) : null
 }
 
@@ -454,6 +436,8 @@ registerTools({
 let listedBefore = new Set<string>()
 ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
   const drives = await findCards()
+  // The poll's fresh list replaces the stored one, so a card that came or went is seen at once.
+  cardLookup.remember(drives)
   // Art kept for a card that is no longer on the list is dropped. The sample card is never in the list, so it is kept.
   const present = new Set([...drives.map((d) => d.id), 'sample'])
   // A card that was listed before and is gone now: its waiting background jobs are dropped.
@@ -471,7 +455,7 @@ ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
 
 ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | null> => {
   // Look the drive up again: cards get swapped, and drive names get reused.
-  const drive = (await findCards()).find((d) => d.id === id)
+  const drive = (await cardLookup.shared()).find((d) => d.id === id)
   if (!drive) return null
   const kinds = await loadCorrectionsChecked()
   return withKindNote(withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, kinds.choices), kinds.unreadable)
@@ -480,7 +464,7 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
 // The quick first look: names and layout at once. The full listing (with sizes) then runs as a background job and is
 // sent to the window, which replaces the quick one. Until then the report says sizesPending.
 ipcMain.handle('cards:scan-quick', async (_event, id: unknown): Promise<CardReport | null> => {
-  const drive = (await findCards()).find((d) => d.id === id)
+  const drive = (await cardLookup.shared()).find((d) => d.id === id)
   if (!drive) return null
   const kinds = await loadCorrectionsChecked()
   const quick = withKindNote(withKindApplied(await scanCard(drive, false, { quick: true }), drive, kinds.choices), kinds.unreadable)
@@ -498,7 +482,7 @@ ipcMain.handle('cards:scan-quick', async (_event, id: unknown): Promise<CardRepo
 ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[]> => {
   const saved = await loadCorrections()
   const out: { id: string; name: string; kind: CardLayout; empty: boolean | null }[] = []
-  for (const drive of await findCards()) {
+  for (const drive of await cardLookup.shared()) {
     const report = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, saved)
     out.push({ id: drive.id, name: drive.name, kind: report.layout, empty: report.empty ?? null })
   }
@@ -507,7 +491,7 @@ ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind
 
 // The room a files backup of one card needs: its planned bytes plus the reserve. Read only. Null when it can't be told.
 ipcMain.handle('backup:room', async (_event, id: unknown): Promise<{ neededBytes: number } | null> => {
-  const drive = await findRawDrive(id)
+  const drive = await findSharedRawDrive(id)
   if (!drive) return null
   try {
     const needed = neededForFilesBackup(await planBackup(drive))
@@ -676,7 +660,7 @@ ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome>
     const outcome = await ejectDrive(drive, process.platform, undefined, beforeUnmount)
     if (outcome.status === 'done') {
       forgetArt(drive.id, true)
-      artLookup = null
+      cardLookup.forget()
       // Remembered so the check runs when this card comes back. A failed mark only means no check later.
       const fingerprint = fingerprintOf(drive)
       if (fingerprint) await markEjected(ejectMarkPath(), fingerprint, Date.now()).catch(() => false)
@@ -693,7 +677,7 @@ ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome>
 ipcMain.handle('cards:copy-report', async (_event, id: unknown): Promise<boolean> => {
   try {
     // The original drive, not the relabelled one: scanCard finds the games partition itself, so the real label shows.
-    const drive = await findRawDrive(id)
+    const drive = await findSharedRawDrive(id)
     if (!drive) return false
     const report = await scanCard(drive, id === 'sample')
     clipboard.writeText(
@@ -711,7 +695,7 @@ ipcMain.handle('cards:copy-report', async (_event, id: unknown): Promise<boolean
 
 // Logs only read the card. The newest report is kept here, so copying can use its text without the window sending any.
 ipcMain.handle('logs:read', async (_event, id: unknown): Promise<LogReport | null> => {
-  const drive = await findRawDrive(id)
+  const drive = await findSharedRawDrive(id)
   if (!drive) return null
   const report = await readLogs(drive)
   logReports.set(drive.id, report)
@@ -764,12 +748,12 @@ ipcMain.handle('logs:copy', (_event, id: unknown, logIds: unknown): boolean => {
 })
 
 ipcMain.handle('backup:plan', async (_event, id: unknown): Promise<BackupPlan | null> => {
-  const drive = await findDrive(id)
+  const drive = await findSharedDrive(id)
   return drive ? planBackup(drive) : null
 })
 
 ipcMain.handle('backup:list', async (_event, id: unknown): Promise<BackupSummary[] | null> => {
-  const drive = await findDrive(id)
+  const drive = await findSharedDrive(id)
   const vault = drive && vaultFor(drive)
   if (!vault) return null
   const rows = await listBackups(vault)
@@ -783,8 +767,8 @@ ipcMain.handle('backup:list', async (_event, id: unknown): Promise<BackupSummary
 let checkStop: AbortController | null = null
 
 /** Where the last-check results live. Outside the backup folder, so checking never touches a backup. */
-function checkRecordsFile(drive: Drive): string {
-  return join(app.getPath('userData'), drive.id === 'sample' ? 'backup-checks-sample.json' : 'backup-checks.json')
+function checkRecordsFile(driveId: string): string {
+  return join(app.getPath('userData'), driveId === 'sample' ? 'backup-checks-sample.json' : 'backup-checks.json')
 }
 
 ipcMain.handle('backup:check', async (event, id: unknown, name: unknown): Promise<BackupCheck | null> => {
@@ -801,7 +785,7 @@ ipcMain.handle('backup:check', async (event, id: unknown, name: unknown): Promis
     if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
     const result = await checkBackup(vault, name, { signal: controller.signal, onProgress: progress.send })
     if (result.status === 'good' || result.status === 'damaged' || result.status === 'no-record') {
-      await saveCheckRecord(checkRecordsFile(drive), {
+      await saveCheckRecord(checkRecordsFile(drive.id), {
         name,
         checkedAt: new Date().toISOString(),
         status: result.status
@@ -818,11 +802,46 @@ ipcMain.handle('backup:check-stop', (): void => {
   checkStop?.abort()
 })
 
+// "Backups on this computer": the cards with backups or kept saves, read from the remembered records. Only reads.
+// A card is named by its record id; the window never gets or sends a path.
+ipcMain.handle('kept:list', async (): Promise<KeptReport> => keptReport(MY_CARDS_DIR(), currentVault()))
+
+ipcMain.handle('kept:check', async (event, id: unknown, ref: unknown): Promise<BackupCheck | null> => {
+  if (typeof id !== 'string' || typeof ref !== 'number' || !Number.isSafeInteger(ref) || ref < 0) throw new Error('Not a backup of this card')
+  if (checkStop) throw new Error('Busy')
+  const vault = currentVault()
+  if (!vault) return null
+  const controller = new AbortController()
+  checkStop = controller
+  const progress = progressSender(event.sender, 'backup:check-progress')
+  try {
+    const found = await keptCheck(MY_CARDS_DIR(), vault, id, ref, { signal: controller.signal, onProgress: progress.send })
+    if (!found) return null
+    const { name, result } = found
+    // The check record is kept by name, like the Backup page's own checks, so both pages agree.
+    if (result.status === 'good' || result.status === 'damaged' || result.status === 'no-record') {
+      await saveCheckRecord(checkRecordsFile(id), { name, checkedAt: new Date().toISOString(), status: result.status }).catch(() => {})
+    }
+    return result
+  } finally {
+    progress.flush()
+    checkStop = null
+  }
+})
+
+ipcMain.handle('kept:open', async (_event, id: unknown): Promise<boolean> => {
+  if (typeof id !== 'string') return false
+  const folder = await keptFolderOf(MY_CARDS_DIR(), currentVault(), id)
+  if (!folder) return false
+  await shell.openPath(folder)
+  return true
+})
+
 /** The last finished check of each backup in this folder. Null when the card has gone. */
 ipcMain.handle('backup:checks', async (_event, id: unknown): Promise<BackupCheckRecord[] | null> => {
-  const drive = await findDrive(id)
+  const drive = await findSharedDrive(id)
   if (!drive || !vaultFor(drive)) return null
-  return Object.values(await readCheckRecords(checkRecordsFile(drive)))
+  return Object.values(await readCheckRecords(checkRecordsFile(drive.id)))
 })
 
 ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcome | null> => {
@@ -845,7 +864,7 @@ ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcom
 })
 
 ipcMain.handle('library:read', async (_event, id: unknown): Promise<Library | null> => {
-  const drive = await findDrive(id)
+  const drive = await findSharedDrive(id)
   return drive ? readLibrary(drive) : null
 })
 
@@ -906,7 +925,7 @@ ipcMain.handle('duplicates:compare', async (event, id: unknown, gameIds: unknown
   const run = new AbortController()
   compareRun = run
   try {
-    const drive = await findDrive(id)
+    const drive = await findSharedDrive(id)
     if (!drive) return null
     return await compareCopiesOnCard(drive, gameIds, {
       signal: run.signal,
@@ -924,7 +943,7 @@ ipcMain.handle('duplicates:stop', (): void => {
 })
 
 ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord[] | null> => {
-  const drive = await findDrive(id)
+  const drive = await findSharedDrive(id)
   return drive ? listChanges(drive) : null
 })
 
@@ -1038,7 +1057,7 @@ ipcMain.handle('art:image', async (_event, id: unknown, gameId: unknown): Promis
   return artImageLimit(async () => {
     try {
       // Artwork handlers use the short-lived lookup, so a picture doesn't list the whole card again.
-      const drive = await findArtDrive(id)
+      const drive = await findSharedDrive(id)
       const reader = drive && (await artReaderFor(drive))
       return reader ? await reader(gameId) : null
     } catch {
@@ -1050,7 +1069,7 @@ ipcMain.handle('art:image', async (_event, id: unknown, gameId: unknown): Promis
 ipcMain.handle('art:reference', async (_event, id: unknown, gameId: unknown): Promise<ArtImage | null> => {
   if (typeof gameId !== 'string') return null
   try {
-    const drive = await findArtDrive(id)
+    const drive = await findSharedDrive(id)
     if (!drive) return null
     const reference = referenceFor(drive.id, gameId)
     const url = reference && referenceAddress(reference.url)
@@ -1076,7 +1095,7 @@ ipcMain.handle('art:reference', async (_event, id: unknown, gameId: unknown): Pr
 
 ipcMain.handle('art:open-reference', async (_event, id: unknown, gameId: unknown): Promise<void> => {
   if (typeof gameId !== 'string') return
-  const drive = await findArtDrive(id)
+  const drive = await findSharedDrive(id)
   const reference = drive && referenceFor(drive.id, gameId)
   const url = reference && referenceAddress(reference.url)
   if (url) await shell.openExternal(url.href)
@@ -1277,14 +1296,14 @@ ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown,
 // Cheats. The window names a card and a game. Lists are worked out again here, and only https addresses in the Libretro folder are read.
 ipcMain.handle('cheats:read', async (_event, id: unknown, gameId: unknown): Promise<GameCheats | null> => {
   if (typeof gameId !== 'string') return null
-  const drive = await findDrive(id)
+  const drive = await findSharedDrive(id)
   return drive ? readGameCheats(drive, gameId) : null
 })
 
 ipcMain.handle('cheats:list', async (_event, id: unknown, gameId: unknown, index: unknown) => {
   if (typeof gameId !== 'string' || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
   try {
-    const drive = await findDrive(id)
+    const drive = await findSharedDrive(id)
     if (!drive) return null
     const cheats = await readGameCheats(drive, gameId)
     const ref = cheats?.lists[index]
@@ -1408,6 +1427,7 @@ registerPairHandlers({ ...newCardsReal, listDrives: () => listDrives() }, create
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({
   findDrive: (id) => findDrive(id),
+  readDrive: (id) => findSharedDrive(id),
   writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {
@@ -1423,6 +1443,7 @@ registerSaveHandlers({
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
 registerHandheld({
   findDrive: (id) => findDrive(id),
+  readDrive: (id) => findSharedDrive(id),
   writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {

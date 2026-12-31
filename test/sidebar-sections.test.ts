@@ -175,8 +175,8 @@ describe('the sidebar layout', () => {
   it('No card needed lists only the places that exist without a card', () => {
     const app = read(join(SRC, 'App.tsx'))
     const block = app.slice(app.indexOf('aria-label="No card needed"'), app.indexOf('className="side-foot"'))
-    expect([...block.matchAll(/\n\s+([A-Za-z ]+)\n\s+<\/button>/g)].map((m) => m[1]!.trim())).toEqual(['Set up new cards', 'My cards'])
-    expect(block).not.toContain('Backups')
+    expect([...block.matchAll(/\n\s+([A-Za-z ]+)\n\s+<\/button>/g)].map((m) => m[1]!.trim())).toEqual(['Set up new cards', 'My cards', 'Backups on this computer'])
+    expect(app).toContain('<KeptBackups onExit=')
     expect(read(join(SRC, 'App.tsx'))).toContain("goPlace('#my-cards-title')")
     expect(read(join(SRC, 'setup', 'SetUp.tsx'))).toContain('id="new-cards-entry"')
     expect(read(join(SRC, 'my-cards', 'MyCards.tsx'))).toContain('id="my-cards-title"')

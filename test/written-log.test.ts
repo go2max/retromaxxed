@@ -77,6 +77,16 @@ describe('flushWrittenLog and checkAgainLog', () => {
     expect(viewOf(result).sentences[1]).toBe('Every file matches what was written.')
   })
 
+  it('keeps the log in a folder the app has not made yet, and the check then finds the copy', async () => {
+    const drive = driveFor(`${card}/EASYROMS`)
+    const fresh = join(base, 'written-logs-not-made-yet')
+    await writeVerified({ path: cardPath('gba/' + 'Game A.gba'), data: Buffer.from('rom bytes') })
+    expect(await flushWrittenLog(drive, fresh)).toBe(1)
+    const result = await checkAgainLog(drive, fresh)
+    expect(result.logged).toBe(1)
+    expect(result.same).toBe(1)
+  })
+
   it('names a changed file, a missing file and a file that cannot be read in plain words', async () => {
     const drive = driveFor(`${card}/EASYROMS`)
     const a = cardPath('gba/' + 'a.txt')

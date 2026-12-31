@@ -330,17 +330,22 @@ export function openReleasesPage(): Promise<void> {
   return shell.openExternal(RELEASES_PAGE)
 }
 
+/** What the window gets: the state, and whether the check on start is on. Two things: a check by hand works with it off. */
+export type UpdateView = UpdateState & { onStart: boolean }
+
+const view = (now: UpdateState): UpdateView => ({ ...now, onStart: settings.enabled })
+
 /** The window's side: state, Check for updates, the switch, Skip, Restart now and Open on GitHub. */
 export function registerUpdateHandlers(): void {
-  ipcMain.handle('update:get', (): UpdateState => state)
-  ipcMain.handle('update:check', (): Promise<UpdateState> => checkNow())
-  ipcMain.handle('update:set-enabled', (_event, value: unknown): Promise<UpdateState> => {
+  ipcMain.handle('update:get', (): UpdateView => view(state))
+  ipcMain.handle('update:check', async (): Promise<UpdateView> => view(await checkNow()))
+  ipcMain.handle('update:set-enabled', async (_event, value: unknown): Promise<UpdateView> => {
     if (typeof value !== 'boolean') throw new Error('Unknown setting')
-    return setUpdateEnabled(value)
+    return view(await setUpdateEnabled(value))
   })
-  ipcMain.handle('update:skip', (_event, version: unknown): Promise<UpdateState> => skipUpdate(version))
-  ipcMain.handle('update:restart', (): UpdateState => restartNow())
-  ipcMain.handle('update:install-on-close', (): Promise<UpdateState> => startInstallOnClose())
+  ipcMain.handle('update:skip', async (_event, version: unknown): Promise<UpdateView> => view(await skipUpdate(version)))
+  ipcMain.handle('update:restart', (): UpdateView => view(restartNow()))
+  ipcMain.handle('update:install-on-close', async (): Promise<UpdateView> => view(await startInstallOnClose()))
   ipcMain.handle('update:open-page', (): Promise<void> => openReleasesPage())
   app.on('quit', (_event, exitCode: number) => onAppQuit(exitCode))
 }

@@ -152,6 +152,44 @@ describe('an empty card', () => {
   })
 })
 
+describe('a start-up file that boot.ini loads but the card lacks', () => {
+  it('scanBoot lists the hardware file that boot.ini names and that is not on the card', async () => {
+    const { scanBoot } = await import('../src/core/scan')
+    const boot = join(folder, 'boot-missing')
+    await mkdir(boot, { recursive: true })
+    await writeFile(join(boot, 'boot.ini'), 'load mmc 1:1 ${dtb_loadaddr} here.dtb\nload mmc 1:1 ${dtb_loadaddr} gone.dtb\n')
+    await writeFile(join(boot, 'here.dtb'), makeDtb('Here', ['rockchip,rk3326'], {}))
+    const scan = await scanBoot(boot)
+    expect(scan.missingInUse).toEqual(['gone.dtb'])
+  })
+
+  it('says nothing when boot.ini chooses between handhelds and one of the files is there', async () => {
+    const { missingFromBootIni } = await import('../src/core/scan')
+    const choosing = "if test ${hwrev} = 'v11'; then\n  load mmc 1:1 ${dtb} one.dtb\nelse\n  load mmc 1:1 ${dtb} two.dtb\nfi\n"
+    const both = ['one.dtb', 'two.dtb']
+    expect(missingFromBootIni(choosing, both, new Set(['two.dtb']))).toEqual([])
+    // None of them is there: the handheld can't start, whichever it is.
+    expect(missingFromBootIni(choosing, both, new Set())).toEqual(both)
+    // The word "if" in a comment or inside another word is not a choice.
+    expect(missingFromBootIni('# if you change this\nload mmc 1:1 ${dtb} one.dtb\nsetenv notif 1\nload mmc 1:1 ${dtb} two.dtb\n', both, new Set(['two.dtb']))).toEqual(['one.dtb'])
+  })
+
+  it('does not judge a file in a folder, which was not looked at', async () => {
+    const { missingFromBootIni } = await import('../src/core/scan')
+    expect(missingFromBootIni('load mmc 1:1 ${dtb} dtbs/one.dtb\n', ['one.dtb'], new Set())).toEqual([])
+  })
+
+  it('gives Look on Screen files and names the file, not Fine', async () => {
+    const bootFolder = card.partitions.find((p) => p.label === 'BOOT')!.mountPath!
+    const { scanBoot } = await import('../src/core/scan')
+    const real = await scanBoot(bootFolder)
+    const result = await run(card, { readBoot: async () => ({ ...real, missingInUse: ['rk3326-r35s-wrong.dtb'] }) })
+    const screen = find(result, 'screen')
+    expect(screen.verdict).toBe('look')
+    expect(screen.sentence).toMatch(/rk3326-r35s-wrong\.dtb, which is not on the card/)
+  })
+})
+
 describe('a card for another chip', () => {
   it('shows a clear warning at the top and no suggestion to write a system', async () => {
     const boot = card.partitions.find((p) => p.label === 'BOOT')!.mountPath!

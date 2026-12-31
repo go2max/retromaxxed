@@ -23,7 +23,7 @@ export interface ChecksView {
  * Re-reads earlier backups one at a time. Verify-all runs them in order and stops early when asked.
  * Results that arrive after Report has closed are dropped. `onFinished` runs after each check so the list can reload.
  */
-export function useChecks(driveId: string, onFinished: () => void): ChecksView {
+export function useChecks(driveId: string, onFinished: () => void, kept = false): ChecksView {
   const [checks, setChecks] = useState<Record<string, CheckState>>({})
   const [last, setLast] = useState<Record<string, BackupCheckRecord>>({})
   const [current, setCurrent] = useState<ChecksView['current']>(null)
@@ -42,17 +42,20 @@ export function useChecks(driveId: string, onFinished: () => void): ChecksView {
     const stopListening = window.studio.onBackupCheckProgress((progress) => {
       if (mounted.current) setCurrent((now) => (now ? { ...now, progress } : now))
     })
-    void window.studio.lastBackupChecks(driveId).then(
-      (records) => {
-        if (mounted.current && records) setLast(Object.fromEntries(records.map((r) => [r.name, r])))
-      },
-      () => {}
-    )
+    // A kept card (on the page "Backups on this computer") is named by its record and backup number; it has no last-check line.
+    if (!kept) {
+      void window.studio.lastBackupChecks(driveId).then(
+        (records) => {
+          if (mounted.current && records) setLast(Object.fromEntries(records.map((r) => [r.name, r])))
+        },
+        () => {}
+      )
+    }
     return () => {
       mounted.current = false
       stopListening()
     }
-  }, [driveId])
+  }, [driveId, kept])
 
   const set = useCallback((name: string, state: CheckState | null) => {
     setChecks((now) => {
@@ -70,19 +73,22 @@ export function useChecks(driveId: string, onFinished: () => void): ChecksView {
       setCurrent({ name, progress: null })
       let result: BackupCheck | null = null
       try {
-        result = await window.studio.checkBackup(driveId, name)
+        result = kept ? await window.studio.checkKeptBackup(driveId, Number(name)) : await window.studio.checkBackup(driveId, name)
       } catch {
         result = null
       }
       if (!mounted.current) return
       setCurrent(null)
-      if (result?.status === 'stopped') set(name, null)
+      // A kept row shows its own stop line; the Backup page drops a stopped check, as before.
+      if (result?.status === 'stopped' && !kept) set(name, null)
       else set(name, result ? { status: 'done', result } : { status: 'error' })
-      const records = await window.studio.lastBackupChecks(driveId).catch(() => null)
-      if (mounted.current && records) setLast(Object.fromEntries(records.map((r) => [r.name, r])))
+      if (!kept) {
+        const records = await window.studio.lastBackupChecks(driveId).catch(() => null)
+        if (mounted.current && records) setLast(Object.fromEntries(records.map((r) => [r.name, r])))
+      }
       if (mounted.current) finished.current()
     },
-    [driveId, set]
+    [driveId, set, kept]
   )
 
   const checkAll = useCallback(

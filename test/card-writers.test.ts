@@ -101,6 +101,10 @@ const NOT_CARD = new Set<string>([
   'backup:check',
   'backup:check-stop',
   'backup:checks',
+  // "Backups on this computer": reads the list, checks one backup (its result is kept on this computer) and opens a folder. Never writes a card.
+  'kept:check',
+  'kept:list',
+  'kept:open',
   'backup:create',
   'backup:list',
   'backup:open-folder',

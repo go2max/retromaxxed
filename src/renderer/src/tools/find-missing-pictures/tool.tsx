@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+
+/** The start of the plain sentence the look shows when the picture server can't be reached (see core PROBLEM_TEXT). */
+const OFFLINE_START = "Couldn't reach Libretro's picture server"
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
 
@@ -97,6 +100,8 @@ function Thumb({ run, planId, gameId }: { run: ToolScreenProps['run']; planId: s
 
 function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [kind, setKind] = useState<Kind>('boxart')
+  // The picture server could not be reached: the next press reads "Try again".
+  const [offline, setOffline] = useState(false)
   const [look, setLook] = useState<Look | null>(null)
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState<'looking' | 'adding' | null>(null)
@@ -127,9 +132,11 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
     const value = result.value as Look & { problem?: string }
     if (value.problem) {
       setLook(null)
+      setOffline(value.problem.startsWith(OFFLINE_START))
       setMessage(value.problem)
       return
     }
+    setOffline(value.consoles.some((c) => c.problem?.startsWith(OFFLINE_START)))
     setLook(value)
     setTicked(new Set(value.rows.filter((r) => r.match?.kind === 'exact' && r.match.ticked).map((r) => r.gameId)))
   }
@@ -192,7 +199,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
       ) : (
         <p>
           <button type="button" className="primary" onClick={find} disabled={busy !== null}>
-            Look for missing pictures
+            {offline ? 'Try again' : 'Look for missing pictures'}
           </button>
         </p>
       )}

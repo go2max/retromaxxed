@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mapOfImage, mapOfSystemList, mapOfTable, roleOf, type PartitionMap } from '../src/core/partition-map'
+import { COULDNT_READ_ACTION, mapOfImage, mapOfSystemList, mapOfTable, roleOf, type PartitionMap } from '../src/core/partition-map'
 import { cleanLabel, readPartitionTable, SECTOR, type TableOutcome } from '../src/core/partition-table'
 import type { Drive } from '../src/core/types'
 import { BASIC_DATA, EFI_SYSTEM, LINUX_FS, MB, fileReader, gptImage, hashFile, mbrImage } from './partition-disk'
@@ -220,6 +220,22 @@ describe('map of a card copy file', () => {
     await writeFile(path, mbrImage(CARD, [{ type: 0x0c, start: 8192, count: 100_000 }]))
     const map = mapped(await mapOfImage(path))
     expect(map.items.find((i) => i.kind === 'part')).toMatchObject({ name: 'Part 1', format: 'FAT32 (LBA)' })
+  })
+})
+
+describe('what to do after "couldn\'t read it"', () => {
+  it('gives every couldn\'t-read reason the one action sentence, after the reason', () => {
+    const reasons = [
+      mapOfTable({ status: 'read-failed', reason: 'the first sectors could not be read (EIO)' }, 4 * MB),
+      mapOfTable({ status: 'could-not-parse', diskSectors: 100, reason: 'bad header' }, 4 * MB),
+      mapOfTable({ status: 'empty', diskSectors: 100, notes: [] }, 4 * MB)
+    ]
+    for (const map of reasons) {
+      expect(map.status).toBe('couldnt-read')
+      if (map.status !== 'couldnt-read') continue
+      expect(map.reason.endsWith('. ' + COULDNT_READ_ACTION)).toBe(true)
+      expect(COULDNT_READ_ACTION).toBe('Copy off what can still be read, back up, then set the card up again.')
+    }
   })
 })
 

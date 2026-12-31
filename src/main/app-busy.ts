@@ -5,8 +5,17 @@
  */
 import { CardLocks } from '../core/card-locks'
 
+const locksChanged = new Set<() => void>()
+
+/** Asks to be told whenever a card claim is taken or given back. The shared card lookup drops its list then. */
+export function onCardLocksChanged(listener: () => void): void {
+  locksChanged.add(listener)
+}
+
 /** The one lock for the whole app: card jobs (tools, saves, handheld) and whole-app jobs all claim here. */
-export const appLocks = new CardLocks()
+export const appLocks = new CardLocks(() => {
+  for (const listener of locksChanged) listener()
+})
 const locks = appLocks
 let release: (() => void) | null = null
 

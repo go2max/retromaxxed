@@ -28,6 +28,8 @@ import { registerLibraryHandlers } from './library'
 
 export interface SavesDeps {
   findDrive: (id: unknown) => Promise<Drive | null>
+  /** The same lookup for handlers that only read; it may reuse a list a few seconds old. Writers never use it. */
+  readDrive: (id: unknown) => Promise<Drive | null>
   /** True when the card's file-list check says don't write. Every change to the card asks it first. */
   writeBlocked: (drive: Drive) => Promise<boolean>
   vaultFor: (drive: Drive) => string | null
@@ -178,7 +180,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
   registerShareHandlers(deps)
   registerLibraryHandlers(deps)
   ipcMain.handle('saves:view', async (_event: IpcMainInvokeEvent, id: unknown): Promise<SavesView | null> => {
-    const drive = await deps.findDrive(id)
+    const drive = await deps.readDrive(id)
     const vault = drive && deps.vaultFor(drive)
     return drive && vault ? buildSavesView(drive, vault) : null
   })
@@ -201,7 +203,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
 
   // "Is this the card called ...?" for a card with old copies of the same size. Reads only. The window never gets a path.
   ipcMain.handle('saves:card-question', async (_event: IpcMainInvokeEvent, id: unknown): Promise<CardQuestion | null> => {
-    const drive = await deps.findDrive(id)
+    const drive = await deps.readDrive(id)
     const vault = drive && deps.vaultFor(drive)
     return drive && vault ? cardQuestion(drive, vault) : null
   })
@@ -219,7 +221,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
   // "Keep a copy each time you put it in": one choice per card, kept in the app's data folder on this computer. Never on the card.
   // Copying is on by default for a card that can be told apart. Only "off" and "told" are kept, in the app's data folder, never on the card.
   ipcMain.handle('saves:keep-choice-get', async (_event, id: unknown): Promise<KeepChoiceView | null> => {
-    const drive = await deps.findDrive(id)
+    const drive = await deps.readDrive(id)
     if (!drive) return null
     const fingerprint = fingerprintOf(drive)
     const allOff = !(await readSavesSettings()).keepOnPlug
@@ -266,7 +268,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
 
   ipcMain.handle('saves:versions', async (_event, id: unknown, key: unknown): Promise<SaveVersionInfo[] | null> => {
     if (!isKey(key)) throw new Error('Invalid save')
-    const drive = await deps.findDrive(id)
+    const drive = await deps.readDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
     const found = await vaultIndexOf(drive, vault)
@@ -302,7 +304,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
 
   // The handheld's save copies: shown from the card, and put back through the same change record (Undo in History).
   ipcMain.handle('saves:copies-view', async (_event, id: unknown) => {
-    const drive = await deps.findDrive(id)
+    const drive = await deps.readDrive(id)
     return drive ? readHandheldCopies(drive) : null
   })
   ipcMain.handle('saves:copies-plan', async (_event, id: unknown, picks: unknown) => {
@@ -321,7 +323,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
 
   ipcMain.handle('saves:plan', async (_event, id: unknown, targets: unknown): Promise<RestorePreview | null> => {
     if (!isTargets(targets)) throw new Error('Invalid saves')
-    const drive = await deps.findDrive(id)
+    const drive = await deps.readDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
     return planRestore(drive, vault, targets)
@@ -385,7 +387,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
   // Start-up files (screen file and boot.ini) from one listed backup. Ids, the listed name and a yes or no only.
   ipcMain.handle('bootrestore:plan', async (_event, id: unknown, name: unknown): Promise<BootRestorePreview | null> => {
     if (typeof name !== 'string' || /[\\/\0]/.test(name) || name.length === 0) throw new Error('Not a listed backup')
-    const drive = await deps.findDrive(id)
+    const drive = await deps.readDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
     if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
@@ -399,7 +401,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       const progress = progressSender(event.sender, 'saves:progress')
       return locked(deps, async () => {
         try {
-          const drive = await deps.findDrive(id)
+          const drive = await deps.readDrive(id)
           if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
           if (!drive) return null
           const outcome = await applyBootRestore(drive, planId, { secondConfirm }, progress.send)
