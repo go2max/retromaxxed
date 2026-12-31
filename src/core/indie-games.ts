@@ -12,7 +12,7 @@ export type IndieConsole = (typeof INDIE_CONSOLES)[number]
 
 /** Upper size limit per console, in bytes. A file over it is refused before anything else is read. */
 export const INDIE_MAX_BYTES: Record<IndieConsole, number> = {
-  'Game Boy': 1024 * 1024,
+  'Game Boy': 8 * 1024 * 1024,
   'Game Boy Color': 8 * 1024 * 1024,
   'Game Boy Advance': 32 * 1024 * 1024,
   NES: 4 * 1024 * 1024,

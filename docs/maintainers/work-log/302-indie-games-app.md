@@ -16,12 +16,12 @@ players, maker, licence, source link and state. Waiting games show only with the
 - Card path built with "/" only, from the console folder and a cleaned title.
 - Source-gone games have no install button. A copy already on the card stays.
 - Hidden while `LIBRARY_REPO` is empty (`INDIE_OPEN` gates the page part and the Settings part).
-- Handheld filled in as "not known to the app": the app can't tell the model from the card.
+- The handheld and its system are left for the tester to type: the app can't know them.
 - Changing the switch sends an event, so the open games list reloads (the walk found this).
 
 **Not done.**
 - No Help entry (the help system has no gate for it yet) and no guide page.
-- `tester-report.yml` must exist in the library repository (`library/issue-template/`). It does not yet.
+- The form is `library/issue-template/mark.yml`; `test/library-both-sides.test.ts` compares its fields with what the app fills in.
 - Not tried on a real handheld.
 - A file that already exists is refused by the engine, but the message is the general one, not one that names the file.
 

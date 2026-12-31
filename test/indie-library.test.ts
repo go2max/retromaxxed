@@ -17,7 +17,7 @@ function entry(over: Record<string, unknown> = {}): Record<string, unknown> {
     kind: 'game',
     title: 'Made Up Quest',
     console: 'gba',
-    file: `files/${sha}.gba`,
+    file: `files/games/${sha}.gba`,
     size: 4096,
     sha256: sha,
     maker: 'A Maker',
@@ -42,8 +42,8 @@ describe('indie games: reading the index', () => {
     ['a licence that is not open', { licence: 'Proprietary' }],
     ['an unknown console', { console: 'psp' }],
     ['a console name where the folder should be', { console: 'Game Boy' }],
-    ['a file not named by its hash', { file: `files/${sha2}.gba` }],
-    ['an extension the console does not use', { file: `files/${sha}.nes` }],
+    ['a file not named by its hash', { file: `files/games/${sha2}.gba` }],
+    ['an extension the console does not use', { file: `files/games/${sha}.nes` }],
     ['a source that is not a GitHub address', { source: 'http://example.org/game' }],
     ['a source with a path after the repository', { source: 'https://github.com/a/b/tree/main' }],
     ['zero players', { players: 0 }],
@@ -138,27 +138,25 @@ describe('indie games: tell how it went', () => {
   const game = checkGame(entry())!
 
   it('fills in the game id, the result, the handheld and the system', () => {
-    const fields = testerFields(game, 'problem', '1.0.0', 'Linux')
+    const fields = testerFields(game, 'problem')
     expect(fields).toEqual({
-      game_id: sha.slice(0, 16),
-      result: 'There is a problem',
-      handheld: 'not known to the app',
-      system: 'RetroMaxxed 1.0.0 on Linux'
+      game: sha.slice(0, 16),
+      result: 'Problem',
     })
   })
 
   it('shows the same text as the link carries', () => {
-    const fields = testerFields(game, 'works', '1.0.0', 'Linux')
+    const fields = testerFields(game, 'works')
     expect(testerPreviewText(fields)).toBe(
-      `Game: ${sha.slice(0, 16)}\nResult: It works\nHandheld: not known to the app\nSystem: RetroMaxxed 1.0.0 on Linux`
+      `Game: ${sha.slice(0, 16)}\nResult: Works\nHandheld: you type this in on the form\nSystem: you type this in on the form`
     )
   })
 
   it('opens the library form with the fields, and only that repository', () => {
-    const url = testerFormUrl('owner/library', game, 'works', '1.0.0', 'Linux')
-    expect(url.startsWith('https://github.com/owner/library/issues/new?template=tester-report.yml&')).toBe(true)
-    expect(url).toContain(`game_id=${sha.slice(0, 16)}`)
-    expect(url).toContain('result=It%20works')
+    const url = testerFormUrl('owner/library', game, 'works')
+    expect(url.startsWith('https://github.com/owner/library/issues/new?template=mark.yml&')).toBe(true)
+    expect(url).toContain(`&game=${sha.slice(0, 16)}`)
+    expect(url).toContain('result=Works')
     expect(url).not.toMatch(/\\|\/\.\.\//)
   })
 })

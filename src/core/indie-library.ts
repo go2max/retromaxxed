@@ -65,8 +65,8 @@ export function checkGame(raw: unknown, consoles: (folder: string) => ConsoleInf
   if (typeof folder !== 'string' || !Object.prototype.hasOwnProperty.call(INDIE_FOLDERS, folder)) return null
   const info = consoles(folder)
   if (!info) return null
-  if (typeof file !== 'string' || !file.startsWith(`files/${sha256}`)) return null
-  const ext = file.slice(`files/${sha256}`.length)
+  if (typeof file !== 'string' || !file.startsWith(`files/games/${sha256}`)) return null
+  const ext = file.slice(`files/games/${sha256}`.length)
   if (!EXT_RE.test(ext) || !info.extensions.includes(ext)) return null
   const bytes = count(size)
   if (bytes === null || bytes < 1 || bytes > INDIE_MAX_BYTES[INDIE_FOLDERS[folder]!]) return null
@@ -161,38 +161,32 @@ function kibi(bytes: number): string {
 
 export type TesterChoice = 'works' | 'problem'
 
-export const TESTER_TEMPLATE = 'tester-report.yml'
-export const TESTER_NOT_KNOWN = 'not known to the app'
+/** The form library/issue-template/mark.yml. test/library-both-sides.test.ts compares the names with the file. */
+export const TESTER_TEMPLATE = 'mark.yml'
+const TESTER_FILLS_IN = 'you type this in on the form'
 
-/** Fields of the tester form. Each is plain text, short, and filled in before the person sees it. */
+/** What the app fills in on the form. The handheld and its system are the tester's to say: the app can't know them. */
 export interface TesterFields {
-  game_id: string
+  game: string
   result: string
-  handheld: string
-  system: string
 }
 
 /** The fields shown to the person before they open the form. Only these leave the app, and only by their press. */
-export function testerFields(game: LibraryGame, choice: TesterChoice, appVersion: string, platform: string): TesterFields {
-  return {
-    game_id: game.id,
-    result: choice === 'works' ? 'It works' : 'There is a problem',
-    handheld: TESTER_NOT_KNOWN,
-    system: plainText(`RetroMaxxed ${appVersion} on ${platform}`, 120)
-  }
+export function testerFields(game: LibraryGame, choice: TesterChoice): TesterFields {
+  return { game: game.id, result: choice === 'works' ? 'Works' : 'Problem' }
 }
 
 /** The text the person reads before pressing the button. */
 export function testerPreviewText(fields: TesterFields): string {
-  return [`Game: ${fields.game_id}`, `Result: ${fields.result}`, `Handheld: ${fields.handheld}`, `System: ${fields.system}`].join('\n')
+  return [`Game: ${fields.game}`, `Result: ${fields.result}`, `Handheld: ${TESTER_FILLS_IN}`, `System: ${TESTER_FILLS_IN}`].join('\n')
 }
 
 /**
  * The address of the tester form in the library repository. Built from the repository name and fixed field names
  * only. Nothing is sent by the app: the browser opens the form and the person presses Submit there.
  */
-export function testerFormUrl(repo: string, game: LibraryGame, choice: TesterChoice, appVersion: string, platform: string): string {
-  const fields = testerFields(game, choice, appVersion, platform)
+export function testerFormUrl(repo: string, game: LibraryGame, choice: TesterChoice): string {
+  const fields = testerFields(game, choice)
   const params = [`template=${TESTER_TEMPLATE}`, `title=${encodeURIComponent(`Tester report: ${game.id}`)}`]
   for (const [key, value] of Object.entries(fields)) params.push(`${key}=${encodeURIComponent(value)}`)
   return `https://github.com/${repo}/issues/new?${params.join('&')}`

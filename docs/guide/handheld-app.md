@@ -17,7 +17,7 @@ Press **See it on GitHub** to read the code first.
 
 Other tools ask the same question before they need the app. The question is always **Yes, add it**, **See it on GitHub** or **Not now**.
 
-This version of RetroMaxxed includes version 1.0.0 of the handheld app. If the copy on a card is newer than the one on the handheld, the **Update** entry appears in the handheld's menu.
+This version of RetroMaxxed includes version 1.1.0 of the handheld app. If the copy on a card is newer than the one on the handheld, the **Update** entry appears in the handheld's menu.
 
 ## What it adds to your card
 

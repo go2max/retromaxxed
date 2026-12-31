@@ -34,6 +34,8 @@ function gbaHeader(d: Buffer): boolean {
 }
 
 export interface GameConsole {
+  /** The console's folder on a card. The library's index lists it by this name, as the app does. */
+  folder: string
   /** The file ending the library gives its copy. */
   ext: string
   maxBytes: number
@@ -42,11 +44,11 @@ export interface GameConsole {
 
 /** The consoles the form offers. The names are the exact dropdown choices in library/issue-template/game.yml. */
 export const GAME_CONSOLES: Record<string, GameConsole> = {
-  'Game Boy': { ext: 'gb', maxBytes: 8 * MB, header: gameBoyHeader },
-  'Game Boy Color': { ext: 'gbc', maxBytes: 8 * MB, header: gameBoyHeader },
-  'Game Boy Advance': { ext: 'gba', maxBytes: 32 * MB, header: gbaHeader },
-  NES: { ext: 'nes', maxBytes: 4 * MB, header: (d) => d.subarray(0, 4).toString('latin1') === 'NES\x1a' },
-  'Mega Drive': { ext: 'md', maxBytes: 8 * MB, header: (d) => d.length >= 0x104 && d.subarray(0x100, 0x104).toString('latin1') === 'SEGA' }
+  'Game Boy': { folder: 'gb', ext: 'gb', maxBytes: 8 * MB, header: gameBoyHeader },
+  'Game Boy Color': { folder: 'gbc', ext: 'gbc', maxBytes: 8 * MB, header: gameBoyHeader },
+  'Game Boy Advance': { folder: 'gba', ext: 'gba', maxBytes: 32 * MB, header: gbaHeader },
+  NES: { folder: 'nes', ext: 'nes', maxBytes: 4 * MB, header: (d) => d.subarray(0, 4).toString('latin1') === 'NES\x1a' },
+  'Mega Drive': { folder: 'megadrive', ext: 'md', maxBytes: 8 * MB, header: (d) => d.length >= 0x104 && d.subarray(0x100, 0x104).toString('latin1') === 'SEGA' }
 }
 
 /** A game file's bytes: size for its console, then its header. Returns the reason, or null when it may go on. */
@@ -165,7 +167,7 @@ export function gameItemFor(form: GameForm, bytes: Buffer, sha256: string, login
     id: sha256.slice(0, 16),
     kind: 'game',
     title: form.title,
-    console: form.console,
+    console: GAME_CONSOLES[form.console]!.folder,
     file: `files/games/${sha256}.${GAME_CONSOLES[form.console]!.ext}`,
     size: bytes.length,
     sha256,

@@ -57,7 +57,7 @@ gbaOther[0x20] = 0x77 // a second made-up file, a different hash, the same heade
 const game = (id, title, folder, bytes, licence, state, works) => {
   const hash = sha(bytes)
   return {
-    id: hash.slice(0, 16), kind: 'game', title, console: folder, file: `files/${hash}.${folder}`, size: bytes.length, sha256: hash,
+    id: hash.slice(0, 16), kind: 'game', title, console: folder, file: `files/games/${hash}.${folder}`, size: bytes.length, sha256: hash,
     maker: 'A made-up maker', licence, source: `https://github.com/example-maker/${id}`, players: 1, state,
     marks: { works, problem: 0 }, added: '2026-12-30'
   }
@@ -70,10 +70,10 @@ const index = { format: 1, items: [gbaGame, gbGame, nesGame, damaged] }
 const served = {
   'index.json': Buffer.from(JSON.stringify(index)),
   'removed.json': Buffer.from(JSON.stringify({ format: 1, removed: [] })),
-  [`files/${sha(gbaRom())}.gba`]: gbaRom(),
-  [`files/${sha(gbRom())}.gb`]: gbRom(),
-  [`files/${sha(nesRom())}.nes`]: nesRom(),
-  [`files/${sha(gbaOther)}.gba`]: gbaOther
+  [`files/games/${sha(gbaRom())}.gba`]: gbaRom(),
+  [`files/games/${sha(gbRom())}.gb`]: gbRom(),
+  [`files/games/${sha(nesRom())}.nes`]: nesRom(),
+  [`files/games/${sha(gbaOther)}.gba`]: gbaOther
 }
 const servedB64 = Object.fromEntries(Object.entries(served).map(([k, v]) => [k, v.toString('base64')]))
 
@@ -210,14 +210,14 @@ await row.getByRole('button', { name: 'Tell how it went' }).click()
 await row.getByRole('button', { name: 'It works' }).click()
 const preview = page.getByRole('alertdialog', { name: 'Tell how Made Up Quest went' })
 await preview.waitFor()
-await check(await preview.getByText('Handheld: not known to the app').isVisible(), 'the tester words show the handheld as not known')
+await check(await preview.getByText('Handheld: you type this in on the form').isVisible(), 'the tester words leave the handheld to the person')
 const opened0 = await app.evaluate(() => globalThis.__opened.length)
 await check(opened0 === 0, 'nothing is opened before the press')
 await preview.getByRole('button', { name: 'Open the form in my browser' }).click()
 await page.waitForTimeout(500)
 const opened = await app.evaluate(() => globalThis.__opened)
-await check(opened.length === 1 && opened[0].startsWith(`https://github.com/${MADE_UP_REPO}/issues/new?template=tester-report.yml`), 'the form address is the library repository and the form')
-await check(opened.length === 1 && opened[0].includes(`game_id=${gbaGame.id}`) && opened[0].includes('result=It%20works'), 'the form carries the game id and the result')
+await check(opened.length === 1 && opened[0].startsWith(`https://github.com/${MADE_UP_REPO}/issues/new?template=mark.yml`), 'the form address is the library repository and the form')
+await check(opened.length === 1 && opened[0].includes(`&game=${gbaGame.id}`) && opened[0].includes('result=Works'), 'the form carries the game id and the result')
 
 // 7. The switch off hides the waiting game and the tester links; a tested game can still be installed.
 await page.getByRole('button', { name: 'Settings', exact: true }).click()

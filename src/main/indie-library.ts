@@ -122,11 +122,6 @@ function rowOf(game: LibraryGame): GameRow {
   }
 }
 
-function platformName(): string {
-  if (process.platform === 'win32') return 'Windows'
-  if (process.platform === 'darwin') return 'macOS'
-  return 'Linux'
-}
 
 /** The sentence for a change that didn't go through. Nothing a person wrote is copied in. */
 function failureSentence(reason: ChangeFailure): string {
@@ -230,7 +225,7 @@ export function registerIndieHandlers(deps: SavesDeps): void {
     const game = gameOf(id)
     if (!game || (choice !== 'works' && choice !== 'problem')) return { ok: false, reason: 'Refresh the list first.' }
     if (!(await readTesterSetting()).on) return { ok: false, reason: 'Turn on Indie tester in Settings first.' }
-    return { ok: true, text: testerPreviewText(testerFields(game, choice as TesterChoice, app.getVersion(), platformName())) }
+    return { ok: true, text: testerPreviewText(testerFields(game, choice as TesterChoice)) }
   })
 
   /** Opens the library's tester form in the browser. The app sends nothing; the person presses Submit there. */
@@ -238,7 +233,7 @@ export function registerIndieHandlers(deps: SavesDeps): void {
     const game = gameOf(id)
     if (!game || (choice !== 'works' && choice !== 'problem') || !indieTestersOpen(LIBRARY_REPO)) return { ok: false }
     if (!(await readTesterSetting()).on) return { ok: false }
-    await shell.openExternal(testerFormUrl(LIBRARY_REPO, game, choice, app.getVersion(), platformName()))
+    await shell.openExternal(testerFormUrl(LIBRARY_REPO, game, choice))
     return { ok: true }
   })
 
