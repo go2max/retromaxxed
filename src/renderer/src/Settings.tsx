@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { settingsSignalWords, type SettingsPartId } from '../../core/settings-parts'
 import { LANGUAGES, UNCHECKED_LANGUAGES, type LanguageId } from '../../core/i18n'
+import { progressWords } from '../../core/page-progress'
 import { useLanguage, suggestedLanguage } from './i18n'
 import { HelpLevelControl } from './help-level/HelpLevelControl'
 import { ThemeChoiceControl } from './ThemeChoice'
@@ -123,6 +124,10 @@ function LanguagePart() {
           </label>
         ))}
       </fieldset>
+      <p className="muted language-progress">
+        {progressWords(lang, t).done !== null && t('language.progressDone', { done: progressWords(lang, t).done ?? '' })}{' '}
+        {progressWords(lang, t).leftEnglish && t('language.progressLeft')}
+      </p>
       {suggestion && lang === 'en' && (
         <p>
           {t('language.suggest', { language: languageName(suggestion) })}{' '}

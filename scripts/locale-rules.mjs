@@ -166,3 +166,30 @@ export function checkLocales({ texts, englishOnlyText, sourceText, movedFiles = 
   }
   return { problems }
 }
+
+/**
+ * One row per page: how many of its keys each language has, and whether it is translated. `pages` is data/locales/pages.json.
+ * Returns the markdown lines for the to-do list in docs/maintainers/languages.md.
+ */
+export function pageReport(pages, texts) {
+  const counts = {}
+  for (const code of LANGUAGE_CODES) {
+    try {
+      counts[code] = JSON.parse(texts[code] ?? '{}')
+    } catch {
+      counts[code] = {}
+    }
+  }
+  const en = counts.en
+  const lines = ['| Page | Texts (English) | es | pt | fr | de | State |', '| --- | ---: | ---: | ---: | ---: | ---: | --- |']
+  const left = []
+  for (const page of pages) {
+    const keys = Object.keys(en).filter((k) => !k.startsWith('_') && page.prefixes.some((p) => k.startsWith(p)))
+    const cell = (code) => `${keys.filter((k) => k in counts[code]).length}/${keys.length}`
+    const translated = page.files.length > 0 && typeof page.nameKey === 'string'
+    lines.push(`| ${page.name} | ${keys.length} | ${cell('es')} | ${cell('pt')} | ${cell('fr')} | ${cell('de')} | ${translated ? 'translated' : 'English'} |`)
+    if (!translated) left.push(page.name)
+  }
+  lines.push('', `To do (still English): ${left.join('; ')}.`)
+  return lines
+}

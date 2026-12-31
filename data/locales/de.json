@@ -111,5 +111,10 @@
   "signal.notApplications": "Noch nicht in Programme",
   "signal.faster": "Schnellere Version für deinen Mac",
   "signal.safeFiles": "Safe files braucht einen Blick",
-  "signal.failed": "Updates oder Safe files konnten nicht gelesen werden"
+  "signal.failed": "Updates oder Safe files konnten nicht gelesen werden",
+  "nav.pageName": "die Seitenleiste",
+  "page.pageName": "die Bereichsnamen",
+  "settings.pageName": "Einstellungen",
+  "language.progressDone": "Bisher übersetzt: {done}.",
+  "language.progressLeft": "Die übrigen Seiten sind auf Englisch."
 }

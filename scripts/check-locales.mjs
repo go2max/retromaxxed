@@ -4,21 +4,16 @@
  * longer than English, whole screens only, the English-only list, and loose text in the moved screens.
  * Usage: node scripts/check-locales.mjs   (exit 1 when there is a problem). The same rules run in test/locales.test.ts.
  */
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkLocales, LANGUAGE_CODES } from './locale-rules.mjs'
+import { checkLocales, LANGUAGE_CODES, pageReport } from './locale-rules.mjs'
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
-/** The screens moved to the locale files so far. Add a screen here when it is moved. */
-export const MOVED_FILES = [
-  'src/renderer/src/Tabs.tsx',
-  'src/renderer/src/Settings.tsx',
-  'src/renderer/src/AppUpdateLine.tsx',
-  'src/renderer/src/ThemeChoice.tsx',
-  'src/renderer/src/help-level/HelpLevelControl.tsx',
-  'src/renderer/src/App.tsx#sidebar'
-]
+/** The pages and their moved files come from data/locales/pages.json: the one list. */
+export const PAGES = JSON.parse(readFileSync(join(ROOT, 'data', 'locales', 'pages.json'), 'utf8'))
+/** Every file that holds moved words (from the pages list). */
+export const MOVED_FILES = [...new Set(PAGES.flatMap((p) => p.files))]
 
 /** The sidebar of App.tsx is moved; the rest of that file (the card pages) is not yet. */
 export function movedText(root, entry) {
@@ -55,15 +50,32 @@ export function runCheck(root = ROOT) {
   return checkLocales({
     texts,
     englishOnlyText: readFileSync(join(root, 'data', 'locales', 'english-only.json'), 'utf8'),
-    sourceText: readSources(join(root, 'src')),
+    sourceText: readSources(join(root, 'src')) + readFileSync(join(root, 'data', 'locales', 'pages.json'), 'utf8'),
     movedFiles
   })
 }
 
-// Run directly: print the problems.
+export const DOC_START = '<!-- pages:start -->'
+export const DOC_END = '<!-- pages:end -->'
+
+/** Puts the table into docs/maintainers/languages.md between its two markers. */
+export function writeDoc(table, root = ROOT) {
+  const path = join(root, 'docs', 'maintainers', 'languages.md')
+  const doc = readFileSync(path, 'utf8')
+  const a = doc.indexOf(DOC_START)
+  const b = doc.indexOf(DOC_END)
+  if (a < 0 || b < a) throw new Error('languages.md has no pages markers')
+  writeFileSync(path, doc.slice(0, a + DOC_START.length) + '\n' + table.join('\n') + '\n' + doc.slice(b), 'utf8')
+}
+
+// Run directly: print the table and the problems.
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const { problems } = runCheck()
-  if (problems.length === 0) console.log('Locale files: no problems.')
+  const texts = Object.fromEntries(LANGUAGE_CODES.map((c) => [c, readFileSync(join(ROOT, 'data', 'locales', `${c}.json`), 'utf8')]))
+  const table = pageReport(PAGES, texts)
+  console.log(table.join('\n'))
+  if (process.argv.includes('--write-doc')) writeDoc(table)
+  if (problems.length === 0) console.log('\nLocale files: no problems.')
   else {
     for (const p of problems) console.log(p)
     console.log(`\n${problems.length} problem(s).`)

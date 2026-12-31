@@ -1,0 +1,47 @@
+[
+  {
+    "id": "sidebar",
+    "name": "Sidebar",
+    "nameKey": "nav.pageName",
+    "prefixes": ["nav."],
+    "files": ["src/renderer/src/App.tsx#sidebar"]
+  },
+  {
+    "id": "sections",
+    "name": "Section names",
+    "nameKey": "page.pageName",
+    "prefixes": ["page."],
+    "files": ["src/renderer/src/Tabs.tsx"]
+  },
+  {
+    "id": "settings",
+    "name": "Settings",
+    "nameKey": "settings.pageName",
+    "prefixes": ["settings.", "about.", "update.", "language.", "look.", "signal."],
+    "files": [
+      "src/renderer/src/Settings.tsx",
+      "src/renderer/src/AppUpdateLine.tsx",
+      "src/renderer/src/ThemeChoice.tsx",
+      "src/renderer/src/help-level/HelpLevelControl.tsx"
+    ]
+  },
+  {
+    "id": "start",
+    "name": "Start page",
+    "prefixes": ["start."],
+    "files": []
+  },
+  {
+    "id": "backups",
+    "name": "Backups on this computer",
+    "prefixes": ["backups."],
+    "files": []
+  },
+  {
+    "id": "overview",
+    "name": "Overview",
+    "prefixes": ["overview."],
+    "files": [],
+    "note": "Left out for now: most of its sentences come from src/core."
+  }
+]

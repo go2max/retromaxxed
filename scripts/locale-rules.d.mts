@@ -11,3 +11,4 @@ export function checkLocales(input: {
   ratio?: number
   slack?: number
 }): { problems: string[] }
+export function pageReport(pages: { id: string; name: string; nameKey?: string; prefixes: string[]; files: string[] }[], texts: Record<string, string | undefined>): string[]

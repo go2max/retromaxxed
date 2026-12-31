@@ -111,5 +111,10 @@
   "signal.notApplications": "Ainda não está em Aplicativos",
   "signal.faster": "Versão mais rápida para o seu Mac",
   "signal.safeFiles": "Arquivos seguros precisa de uma olhada",
-  "signal.failed": "Não foi possível ler as atualizações nem os Arquivos seguros"
+  "signal.failed": "Não foi possível ler as atualizações nem os Arquivos seguros",
+  "nav.pageName": "a barra lateral",
+  "page.pageName": "os nomes das seções",
+  "settings.pageName": "Configurações",
+  "language.progressDone": "Traduzido até agora: {done}.",
+  "language.progressLeft": "As outras páginas estão em inglês."
 }

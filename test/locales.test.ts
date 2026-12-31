@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkLocales, LANGUAGE_CODES } from '../scripts/locale-rules.mjs'
+import { checkLocales, LANGUAGE_CODES, pageReport } from '../scripts/locale-rules.mjs'
 import { MOVED_FILES, readSources, runCheck, ROOT } from '../scripts/check-locales.mjs'
 
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8')
@@ -111,5 +111,38 @@ describe('the moved screens', () => {
   it('keep the English-only texts out of the translation files', () => {
     const only: string[] = JSON.parse(englishOnly)
     expect(only).toEqual(expect.arrayContaining(['language.unchecked', 'about.safe', 'settings.partHowMuch']))
+  })
+})
+
+describe('the page list (data/locales/pages.json)', () => {
+  const pages = JSON.parse(read('data/locales/pages.json')) as { id: string; name: string; nameKey?: string; prefixes: string[]; files: string[] }[]
+  const en = JSON.parse(files['en']!) as Record<string, string>
+
+  it('is the one list: the moved files the check reads are exactly the files of the translated pages', () => {
+    const fromPages = [...new Set(pages.flatMap((p) => p.files))].sort()
+    expect(MOVED_FILES.slice().sort()).toEqual(fromPages)
+    for (const entry of fromPages) expect(readFileSync(join(ROOT, entry.split('#')[0]!), 'utf8').length).toBeGreaterThan(0)
+  })
+
+  it('a translated page has a name key in every language, and its files call t()', () => {
+    for (const page of pages.filter((p) => p.files.length > 0)) {
+      expect(page.nameKey, page.id).toBeTruthy()
+      for (const code of LANGUAGE_CODES) expect(JSON.parse(files[code]!)[page.nameKey!], `${code} ${page.nameKey}`).toBeTruthy()
+      const body = page.files.map((f) => read(f.split('#')[0]!)).join('\n')
+      expect(body, page.id).toMatch(/\bt\(|useLanguage\(/)
+    }
+  })
+
+  it('the to-do table in docs/maintainers/languages.md is up to date', () => {
+    const texts = Object.fromEntries(LANGUAGE_CODES.map((c) => [c, files[c]!]))
+    const table = pageReport(pages, texts).join('\n')
+    const doc = read('docs/maintainers/languages.md')
+    expect(doc).toContain(`<!-- pages:start -->\n${table}\n<!-- pages:end -->`)
+  })
+
+  it('a page with no moved files is left out of translation and named in the to-do line', () => {
+    const left = pages.filter((p) => p.files.length === 0).map((p) => p.name)
+    expect(left.length).toBeGreaterThan(0)
+    expect(en['language.progressLeft']).toBeTruthy()
   })
 })

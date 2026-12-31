@@ -118,5 +118,10 @@
   "signal.notApplications": "Not in Applications yet",
   "signal.faster": "Faster version for your Mac",
   "signal.safeFiles": "Safe files needs a look",
-  "signal.failed": "Couldn't read updates or Safe files"
+  "signal.failed": "Couldn't read updates or Safe files",
+  "nav.pageName": "the sidebar",
+  "page.pageName": "the section names",
+  "settings.pageName": "Settings",
+  "language.progressDone": "Translated so far: {done}.",
+  "language.progressLeft": "The other pages are in English."
 }
