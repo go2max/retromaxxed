@@ -77,6 +77,11 @@ const undoFromHistory = async () => {
   await page.waitForTimeout(2000)
 }
 
+// The sample card has no accented title, so one made-up file with an accent is put in its games folder first.
+{
+  const gb = listTree(sampleDir()).find((p) => /^[^\\/]+[\\/]gb[\\/][^\\/]+$/.test(p))
+  if (gb) writeFileSync(join(sampleDir(), gb.replace(/[^\\/]+$/, ''), 'Pokémon Walk (USA).gb'), 'GBTEST-POKE-0003')
+}
 // ---- 1. Cheats: add, save, look at the card; switch off; a wrong code; remove; leaving with unsaved codes ----
 const cheatsFile = () => {
   const d = sampleDir()
@@ -142,6 +147,70 @@ const cheatChecks = async () => {
   await cheatsBack()
 }
 await cheatChecks()
+
+// ---- 2. Filters: each under More filters once, the count against the card; Clear all; accent search; Problems and Artwork ----
+// Reads the games count once the list has settled: two equal readings, up to 4 seconds.
+const countOnce = async () => {
+  const t = await body()
+  if (/No games match/.test(t)) return 0
+  const m = t.match(/(\d[\d,]*) (?:games? match|games? on)/)
+  return m ? Number(m[1].replace(/,/g, '')) : null
+}
+const countNow = async () => {
+  let last = await countOnce(); const end = Date.now() + 4000
+  while (Date.now() < end) { await page.waitForTimeout(400); const next = await countOnce(); if (next === last && next !== null) return next; last = next }
+  return last
+}
+const cardGames = () => listTree(sampleDir()).filter((p) => /^[^\\/]+[\\/][^\\/]/.test(p) && !/[\\/]\.rk3326-studio[\\/]/.test(p) && !/^[^\\/]+[\\/]cheats[\\/]/.test(p) && !/[\\/]saves?[\\/]/i.test(p))
+await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(700)
+await page.getByRole('button', { name: /More filters/ }).click(); await page.waitForTimeout(600)
+const panel = () => page.locator('body')
+// Every checkbox that carries a count ("Europe 3", ".zip 185") is ticked once, counted, unticked, and the number is checked against the card.
+const labelsWithCounts = await page.evaluate(() => [...document.querySelectorAll('input[type=checkbox]')].map((i) => (i.closest('label') || i.parentElement)?.innerText.trim()).filter((t) => t && /\d+$/.test(t)))
+const allGames = await countNow()
+pass('filters: panel opens with ' + labelsWithCounts.length + ' counted choices')
+for (const label of labelsWithCounts) {
+  const name = label.replace(/\s+\d+$/, '').trim()
+  const shown = Number(label.match(/(\d+)$/)[1])
+  await check('filters: ' + label, async () => {
+    const box = page.locator('label', { hasText: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\d+$') }).first()
+    await box.click(); await page.waitForTimeout(700)
+    const got = await countNow()
+    await box.click(); await page.waitForTimeout(500)
+    if (got !== shown) return `the panel says ${shown}, the list shows ${got}`
+    const files = cardGames()
+    const onCard = name.startsWith('.') ? files.filter((p) => new RegExp(name.replace('.', '\\.') + '$', 'i').test(p)).length : files.filter((p) => p.includes('(' + name)).length
+    if (onCard !== shown && !name.startsWith('.')) return `the card has ${onCard} files marked ${name}, the panel says ${shown}`
+    if (name.startsWith('.') && onCard !== shown) return `the card has ${onCard} ${name} files, the panel says ${shown}`
+    return ''
+  })
+}
+await check('filters: Clear all brings every game back', async () => {
+  await page.locator('label', { hasText: /^USA\s*\d+$/ }).first().click(); await page.waitForTimeout(700)
+  const narrowed = await countNow()
+  if (narrowed === allGames) return 'ticking USA did not narrow the list'
+  await page.getByRole('button', { name: 'Clear all', exact: true }).click(); await page.waitForTimeout(700)
+  const n = await countNow()
+  return n === allGames ? '' : `after Clear all the list shows ${n}, was ${allGames}`
+})
+await check('filters: accent and no accent find the same games', async () => {
+  const box = page.getByPlaceholder('Search games')
+  await box.fill('pokemon'); await page.waitForTimeout(700); const plain = await countNow()
+  await box.fill('Pokémon'); await page.waitForTimeout(700); const accented = await countNow()
+  await box.fill(''); await page.waitForTimeout(400)
+  if (plain === 0) return 'the sample card has no game to search for, so this proved nothing'
+  if (plain !== accented) return `"pokemon" finds ${plain}, "Pokémon" finds ${accented}`
+  return ''
+})
+for (const view of ['Problems', 'Artwork']) {
+  await check('views: ' + view + ' says something true', async () => {
+    await page.getByRole('radio', { name: view, exact: true }).check({ force: true }).catch(() => page.getByText(view, { exact: true }).first().click()); await page.waitForTimeout(900)
+    const t = (await body()).replace(/\s+/g, ' ')
+    if (/undefined|NaN|\[object/.test(t)) return 'the page shows an unfilled value'
+    return t.length > 200 ? '' : 'the page is nearly empty'
+  })
+}
+await page.getByRole('radio', { name: 'All games', exact: true }).check({ force: true }).catch(() => {}); await page.waitForTimeout(500)
 
 console.log(results.map(([n, s]) => `${s === 'pass' ? 'pass' : s}  ${n}`).join('\n'))
 console.log('page errors:', errors.length ? errors.join(' | ') : 'none')
