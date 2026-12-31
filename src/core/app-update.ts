@@ -163,3 +163,53 @@ async function readLimited(body: ReadableStream<Uint8Array>, limits: { maxBytes:
   }
   return out
 }
+
+/** The second address, by the repository's fixed number. Used once when the name answer is a redirect or a 404. */
+export const REPO_ID_API = 'https://api.github.com/repositories/1513992429/releases/latest'
+/** The check on the app's own running time: once a day while the app is open and the switch is on. */
+export const RECHECK_MS = 24 * 60 * 60 * 1000
+
+/** Why a check failed, in plain words for the person. Each has a fixed line and a fixed "what to do". */
+export type CheckFailure = 'offline' | 'limited' | 'github' | 'timeout' | 'moved' | 'unreadable'
+
+export const FAILURE_WORDS: Record<CheckFailure, string> = {
+  offline: "Couldn't reach GitHub. This computer seems to be offline.",
+  limited: 'GitHub is limiting requests from this connection for now.',
+  github: 'GitHub has a problem right now.',
+  timeout: 'GitHub took too long to answer.',
+  moved: "The app's page on GitHub has moved, so the check can't find it.",
+  unreadable: "GitHub's answer could not be read."
+}
+
+/** Turns a GitHub reset time (seconds since 1970, from x-ratelimit-reset) into a plain wait. */
+export function limitWaitWords(resetSeconds: number | null, nowMs: number): string {
+  if (resetSeconds === null || !Number.isFinite(resetSeconds)) return 'Try again later.'
+  const minutes = Math.ceil((resetSeconds * 1000 - nowMs) / 60_000)
+  if (minutes <= 1) return 'Try again in a minute.'
+  if (minutes < 60) return `Try again in ${minutes} minutes.`
+  const hours = Math.ceil(minutes / 60)
+  return hours === 1 ? 'Try again in about an hour.' : `Try again in about ${hours} hours.`
+}
+
+/** "Checked just now", "Checked 1 minute ago", "Checked 5 minutes ago", "Checked 2 hours ago". */
+export function checkedWords(at: number, nowMs: number): string {
+  const minutes = Math.floor((nowMs - at) / 60_000)
+  if (minutes < 1) return 'Checked just now.'
+  if (minutes === 1) return 'Checked 1 minute ago.'
+  if (minutes < 60) return `Checked ${minutes} minutes ago.`
+  const hours = Math.floor(minutes / 60)
+  return hours === 1 ? 'Checked 1 hour ago.' : `Checked ${hours} hours ago.`
+}
+
+/** The HTTP answer's usable parts, for choosing a failure. */
+export function failureFromAnswer(status: number, remaining: string | null): CheckFailure {
+  if ((status === 403 || status === 429) && remaining === '0') return 'limited'
+  if (status === 429) return 'limited'
+  if (status >= 500) return 'github'
+  return 'unreadable'
+}
+
+/** The line's sentence for a finished check. The running version is always named. */
+export function currentWords(version: string, checkedAt: number, nowMs: number): string {
+  return `You have the newest version, ${version}. ${checkedWords(checkedAt, nowMs)}`
+}
