@@ -80,7 +80,12 @@ const undoFromHistory = async () => {
 // The sample card has no accented title, so one made-up file with an accent is put in its games folder first.
 {
   const gb = listTree(sampleDir()).find((p) => /^[^\\/]+[\\/]gb[\\/][^\\/]+$/.test(p))
-  if (gb) writeFileSync(join(sampleDir(), gb.replace(/[^\\/]+$/, ''), 'Pokémon Walk (USA).gb'), 'GBTEST-POKE-0003')
+  if (gb) {
+    const dir = join(sampleDir(), gb.replace(/[^\\/]+$/, ''))
+    writeFileSync(join(dir, 'Pokémon Walk (USA).gb'), 'GBTEST-POKE-0003')
+    // A second copy of the same title, for the duplicates walk.
+    writeFileSync(join(dir, 'Pokémon Walk (Europe).gb'), 'GBTEST-POKE-0004')
+  }
 }
 // ---- 1. Cheats: add, save, look at the card; switch off; a wrong code; remove; leaving with unsaved codes ----
 const cheatsFile = () => {
@@ -211,6 +216,49 @@ for (const view of ['Problems', 'Artwork']) {
   })
 }
 await page.getByRole('radio', { name: 'All games', exact: true }).check({ force: true }).catch(() => {}); await page.waitForTimeout(500)
+
+// ---- 3. Duplicates: keep another copy, set the others aside, Undo in History, the card is identical again ----
+const gameFiles = () => {
+  return listTree(sampleDir())
+    // The app's own folder (its notes and records) is left out: it is meant to keep a record of each change.
+    .filter((p) => p.startsWith('EASYROMS/') && !p.startsWith('EASYROMS/rk3326-studio/') && !/(^|[\\/])\./.test(p))
+    .map((p) => p + ' ' + readFileSync(join(sampleDir(), p)).toString('base64'))
+    .sort()
+    .join('\n')
+}
+await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(900)
+const before = gameFiles()
+await page.getByRole('radio', { name: 'Duplicates', exact: true }).check({ force: true }); await page.waitForTimeout(900)
+const dupGroup = page.getByRole('group', { name: 'Pokémon Walk', exact: true }).first()
+await check('duplicates: keep another copy and set the other aside', async () => {
+  if ((await dupGroup.count()) === 0) return 'no duplicate group for Pokémon Walk'
+  await dupGroup.getByLabel('Keep Pokémon Walk (Europe).gb').check({ force: true }); await page.waitForTimeout(400)
+  await dupGroup.getByLabel('Set aside Pokémon Walk (USA).gb').check({ force: true }); await page.waitForTimeout(400)
+  return (await dupGroup.innerText()).includes('You chose the copy to keep') ? '' : 'the group does not say the copy to keep was chosen'
+})
+await check('duplicates: Preview says what moves, Back goes back', async () => {
+  await page.getByRole('button', { name: 'Preview', exact: true }).click(); await page.waitForTimeout(1200)
+  if (!(await body()).includes('Nothing is deleted')) return 'the preview does not say nothing is deleted'
+  await page.getByRole('button', { name: 'Back', exact: true }).click(); await page.waitForTimeout(700)
+  return ''
+})
+await check('duplicates: set aside moves the other copy and says so', async () => {
+  await page.getByRole('button', { name: 'Preview', exact: true }).click(); await page.waitForTimeout(1200)
+  await page.getByRole('button', { name: /^Set aside \d/ }).click(); await page.waitForTimeout(2000)
+  const t = await body()
+  if (/undefined|NaN/.test(t)) return 'an unfilled value on the page'
+  const now = gameFiles()
+  if (now.includes('Pokémon Walk (USA).gb ')) return 'the USA copy is still in the games folder'
+  if (!now.includes('Pokémon Walk (Europe).gb ')) return 'the kept copy went missing'
+  return ''
+})
+await check('duplicates: Undo in History puts the card back identical', async () => {
+  await undoFromHistory()
+  const after = gameFiles()
+  if (after !== before) { const a = new Set(before.split('\n')), b = new Set(after.split('\n')); return 'not identical: only before ' + [...a].filter((x) => !b.has(x)).map((x) => x.slice(0, 60)).join(' ; ') + ' | only after ' + [...b].filter((x) => !a.has(x)).map((x) => x.slice(0, 60)).join(' ; ') }
+  return ''
+})
+await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(700)
 
 console.log(results.map(([n, s]) => `${s === 'pass' ? 'pass' : s}  ${n}`).join('\n'))
 console.log('page errors:', errors.length ? errors.join(' | ') : 'none')
