@@ -77,3 +77,73 @@ const undoFromHistory = async () => {
   await page.waitForTimeout(2000)
 }
 
+// ---- 1. Cheats: add, save, look at the card; switch off; a wrong code; remove; leaving with unsaved codes ----
+const cheatsFile = () => {
+  const d = sampleDir()
+  const found = listTree(d).filter((p) => /^[^\\/]+[\\/]cheats[\\/][^\\/]+[\\/][^\\/]+\.cht$/.test(p))
+  return { d, found }
+}
+const openCheatsFor = async (consoleName) => {
+  await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(700)
+  if (!(await page.locator('[aria-label^="Cheats for"]').count())) { await page.getByRole('button', { name: new RegExp('^' + consoleName) }).first().click(); await page.waitForTimeout(700) }
+  await page.locator('[aria-label^="Cheats for"]').first().click({ timeout: 4000 }).catch(() => {})
+  return waitText('Add a code', 8000)
+}
+const cheatsBack = async () => { const b = page.getByRole('button', { name: 'Back to games' }); if (await b.count()) { await b.click(); await page.waitForTimeout(700) } }
+const addCheat = async (desc, code) => {
+  await page.getByLabel('What it does').first().fill(desc)
+  await page.getByLabel('Code', { exact: true }).first().fill(code)
+  await page.locator('form.cheat-form').getByRole('button', { name: 'Add', exact: true }).click(); await page.waitForTimeout(500)
+}
+const saveCheats = async () => { await page.getByRole('button', { name: 'Save to card' }).click(); await page.waitForTimeout(1500) }
+const cheatChecks = async () => {
+  const opened = await openCheatsFor('Game Boy Advance')
+  if (!opened) { fault('cheats: open', 'the Cheats screen did not open'); return }
+  pass('cheats: open')
+  await check('cheats: add a valid code', async () => { await addCheat('Walk infinite lives', '83001CD0+FFFF'); return (await body()).includes('Walk infinite lives') ? '' : 'the code is not in the list' })
+  await check('cheats: save writes the code to the card', async () => {
+    await saveCheats()
+    if (!(await body()).includes('Saved to')) return 'no "Saved to" message after saving'
+    const { d, found } = cheatsFile()
+    if (found.length === 0) return 'no .cht file in cheats/ on the card'
+    const text = readFileSync(join(d, found[0]), 'utf8')
+    return /83001CD0\+FFFF/i.test(text) ? '' : 'the .cht file on the card lacks the code'
+  })
+  await check('cheats: switch off and save writes it off', async () => {
+    await page.getByRole('checkbox', { name: 'Turn on Walk infinite lives' }).uncheck(); await page.waitForTimeout(300)
+    await saveCheats()
+    const { d, found } = cheatsFile()
+    const text = readFileSync(join(d, found[0]), 'utf8')
+    return /cheat0_enable = "false"/.test(text) ? '' : 'the card does not say the code is off'
+  })
+  await check('cheats: a wrong code is refused with a reason', async () => {
+    await addCheat('Broken', 'ZZZZ-not-a-code')
+    const t = await body()
+    return /Some of these codes|look like|are .* codes/i.test(t) ? '' : 'no reason shown for the wrong code'
+  })
+  await check('cheats: remove deletes from the list', async () => {
+    await page.getByRole('button', { name: 'Remove Walk infinite lives' }).click(); await page.waitForTimeout(400)
+    return (await body()).includes('Walk infinite lives') ? 'the code is still in the list' : ''
+  })
+  await check('cheats: leaving with unsaved codes asks first', async () => {
+    await addCheat('Unsaved one', '83001CD0+0001')
+    await cheatsBack()
+    const asked = (await body()).includes('Leave without saving?')
+    if (!asked) return 'no question before leaving'
+    await page.getByRole('button', { name: 'Stay' }).click(); await page.waitForTimeout(300)
+    return ''
+  })
+  await check('cheats: Leave drops the unsaved codes', async () => {
+    await cheatsBack()
+    await page.getByRole('button', { name: 'Leave', exact: true }).click({ timeout: 4000 }); await page.waitForTimeout(700)
+    if (!(await openCheatsFor('Game Boy Advance'))) return 'could not open the cheats again to look'
+    return (await body()).includes('Unsaved one') ? 'the unsaved code came back' : ''
+  })
+  await cheatsBack()
+}
+await cheatChecks()
+
+console.log(results.map(([n, s]) => `${s === 'pass' ? 'pass' : s}  ${n}`).join('\n'))
+console.log('page errors:', errors.length ? errors.join(' | ') : 'none')
+await app.close()
+process.exit(results.some(([, s]) => s !== 'pass') || errors.length ? 1 : 0)
