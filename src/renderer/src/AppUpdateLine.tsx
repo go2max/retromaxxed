@@ -76,7 +76,7 @@ export function AppUpdateLine() {
           )}
           {view.mac.inPlace && view.mac.chip !== 'ready' && (
             <button className="link" disabled={view.mac.chip === 'working'} onClick={() => run(() => window.studio.update.macChip(), "Couldn't get it. Try again.")}>
-              Get the Apple chip version
+              {view.mac.chip === 'working' ? 'Downloading…' : 'Get the Apple chip version'}
             </button>
           )}
           {!view.mac.inPlace && view.mac.chipFile && (
