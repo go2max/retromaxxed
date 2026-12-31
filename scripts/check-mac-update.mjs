@@ -188,7 +188,8 @@ releaseDate: '2026-12-31T00:00:00.000Z'
   else fail('b) zip downloaded and checked', JSON.stringify(staged))
 
   // c) A wrong SHA-512 is refused and leaves nothing; another bundle id is refused at the bundle check.
-  const wrong = { ...want, sha512: digest(newZipX64) }
+  // Not the other zip's checksum: both hold the same made-up app, so theirs is the same.
+  const wrong = { ...want, sha512: createHash('sha512').update('something else').digest('base64') }
   const refused = await core.stageUpdateZip({ bundle: oldApp, version: [1, 0, 1], file: wrong, url: zipUrl(want.name), transport: transportZip, tools, stamp: 'wrong' })
   const leftoversWrong = readdirSync(`${work}/Applications`).filter((n) => n.includes('wrong'))
   if (!refused.ok && refused.reason.startsWith('SHA-512') && leftoversWrong.length === 0) pass('c) a wrong SHA-512 is refused and the folder is removed')
