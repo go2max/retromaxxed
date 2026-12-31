@@ -179,7 +179,7 @@ function CollectionsScreen({ run, progress, picked: handed }: ToolScreenProps) {
     }
     const outcome = result.value as { status: string; reason?: string; screen?: CollectionScreen }
     if (outcome.screen) apply(outcome.screen)
-    if (outcome.status === 'done') setMessage(`Removed: ${list.name}. The handheld takes it off at its next start. The list is kept in the archive folder on the card.`)
+    if (outcome.status === 'done') setMessage(`Removed: ${list.name}. The handheld takes it off at its next start. The list is kept, and Undo in History puts it back.`)
     else if (outcome.status === 'changed') setMessage('The card changed since you looked. Reading it again.')
     else setMessage(outcome.reason ?? PROBLEMS.failed)
   }
