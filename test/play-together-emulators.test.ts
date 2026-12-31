@@ -105,7 +105,8 @@ d('the emulator list on the handheld (fake root)', () => {
     })
 
     it(`${shell}: a RetroArch that hangs is stopped at the 2-second limit, with no version`, () => {
-      writeFileSync(join(root, 'opt/retroarch/bin/retroarch'), '#!/bin/sh\nsleep 30\n')
+      // exec: a waiting program called retroarch would make other tests, run at the same time, think RetroArch is running.
+      writeFileSync(join(root, 'opt/retroarch/bin/retroarch'), '#!/bin/sh\nexec sleep 30\n')
       const started = Date.now()
       expect(run(shell).status).toBe(0)
       expect(Date.now() - started).toBeLessThan(20_000)

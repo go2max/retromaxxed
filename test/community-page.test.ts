@@ -49,7 +49,7 @@ describe('the Community tools page is shown only with an entry', () => {
     buildSite(out, undefined, { showCommunity: false })
     expect(existsSync(join(out, 'community-tools.html'))).toBe(false)
     expect(readFileSync(join(out, 'index.html'), 'utf8')).not.toContain('community-tools')
-    expect(helpMarkdown(undefined, { showCommunity: false })).not.toContain('How do I copy a community tool')
+    expect(helpMarkdown(undefined, { showCommunity: false })).not.toContain('How do I add a community tool')
   })
   it('the guide site has the page, its index line and its help text when shown', () => {
     const out = mkdtempSync(join(tmpdir(), 'ct-page-'))
@@ -57,6 +57,6 @@ describe('the Community tools page is shown only with an entry', () => {
     buildSite(out, undefined, { showCommunity: true })
     expect(existsSync(join(out, 'community-tools.html'))).toBe(true)
     expect(readFileSync(join(out, 'index.html'), 'utf8')).toContain('href="community-tools.md"')
-    expect(helpMarkdown(undefined, { showCommunity: true })).toContain('How do I copy a community tool')
+    expect(helpMarkdown(undefined, { showCommunity: true })).toContain('How do I add a community tool')
   })
 })
