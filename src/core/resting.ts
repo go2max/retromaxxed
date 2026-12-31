@@ -53,7 +53,20 @@ export function findGameBlock(text: string, name: string): BlockFind {
 export function removeBlocks(text: string, entries: GameListEntry[]): string {
   const sorted = [...entries].sort((a, b) => b.start - a.start)
   let out = text
-  for (const e of sorted) out = out.slice(0, e.start) + out.slice(e.end)
+  const tail = /[ \t]*(?:\r?\n|$)/y
+  for (const e of sorted) {
+    let from = e.start
+    let to = e.end
+    // A block alone on its line takes its indent and its line break too, so no line of spaces is left behind.
+    const lineStart = text.lastIndexOf('\n', from - 1) + 1
+    tail.lastIndex = to
+    const rest = tail.exec(text)
+    if (/^[ \t]*$/.test(text.slice(lineStart, from)) && rest) {
+      from = lineStart
+      to += rest[0].length
+    }
+    out = out.slice(0, from) + out.slice(to)
+  }
   return out
 }
 

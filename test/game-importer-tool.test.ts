@@ -247,6 +247,31 @@ describe('game importer tool', () => {
     noComputerPath(ledger)
   })
 
+  it('after Stop the same files and chosen consoles stay ready, and a second press adds them', async () => {
+    const size = 4 * 1024 * 1024
+    await writeFile(join(computer, 'Big.gba'), Buffer.alloc(size, 7))
+    await writeFile(join(computer, 'Disc.bin'), 'disc bytes')
+    picks = [join(computer, 'Big.gba'), join(computer, 'Disc.bin')]
+    const choices = { '.bin': '3do' }
+    const chosen = await act('choose')
+    await act('plan', { planId: chosen.planId, choices })
+    progressHook = (done) => {
+      if (done > size / 2) controller.abort()
+    }
+    const stopped = await act('copy', { planId: chosen.planId, choices })
+    expect(stopped.status).toBe('failed')
+    expect(stopped.keptChoices).toEqual(choices)
+    expect(stopped.next.items.filter((i: { status: string }) => i.status === 'ready')).toHaveLength(2)
+    noComputerPath(stopped)
+    // A new press is a new run with its own signal.
+    controller = new AbortController()
+    progressHook = null
+    const again = await act('copy', { planId: stopped.next.planId, choices, zipFolders: [], anyway: [] })
+    expect(again.status).toBe('done')
+    expect((await lstat(join(card, 'gba', 'Big.gba'))).size).toBe(size)
+    expect(await readFile(join(card, '3do', 'Disc.bin'), 'utf8')).toBe('disc bytes')
+  })
+
   it('a file that fails in a copy is not reported as copied when another file has the same name', async () => {
     // Two files named t.bin: one is a track of the .cue (saturn), the other is a single file (3do). Both are ready.
     // The second one changes size after the preview, so its copy fails. Only the first may be reported as copied.

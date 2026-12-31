@@ -178,8 +178,9 @@ describe('the card', () => {
     const removed = await removeCollection(drive(), 'Gone', version)
     expect(removed.status).toBe('done')
     expect((await collectionScreen(drive())).lists).toEqual([])
-    const archived = await readdir(join(games, '.rk3326-studio', 'archive', 'collections'))
-    expect(archived.some((name) => name.startsWith('Gone') && name.endsWith('.list'))).toBe(true)
+    // The list's saved copy is kept in the change's own archive folder, so History can put it back.
+    const archived = await readdir(join(games, '.rk3326-studio', 'archive'), { recursive: true })
+    expect(archived.some((name) => /(^|[\\/])Gone\.list$/.test(name))).toBe(true)
   })
 
   it('takes a list of 2,000 games, and reads it back with all of them', async () => {

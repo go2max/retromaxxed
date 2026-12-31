@@ -211,16 +211,29 @@ export interface EditStep {
   copy: string | null
   origSha: string | null
   origBytes: number
+  /** ABSENT_SHA when the change removed the file (`removed` true). */
   newSha: string
   newBytes: number
   created: boolean
+  removed?: boolean
 }
+
+/** What the record says for a file that the change removed. Undo puts the saved copy back. */
+export const ABSENT_SHA = 'absent'
+/**
+ * Handheld files the app may write through this engine: its settings, its game lists and the state files it keeps.
+ * Only these, under the app's own folder on the games partition. Nothing else is written this way.
+ */
+const HANDHELD_PATH = /^rk3326-studio\/(settings\.conf|collections\/[^/\\]+\.list|state\/[^/\\]+)$/
+const HANDHELD_REMOVABLE = /^rk3326-studio\/(collections\/[^/\\]+\.list|state\/[^/\\]+)$/
 
 /** A file to write, and the content it must still have. `expectSha` null means the file must not exist yet. */
 export interface TextEdit {
   path: string
   next: Buffer
   expectSha: string | null
+  /** Takes the file off the card (its saved copy stays for undo). Only handheld state and list files. */
+  remove?: boolean
 }
 
 /** "files" plans set aside plain files chosen by path (planFiles), with the same refusals as every other change. */
@@ -784,6 +797,20 @@ export async function applyEdits(
 }
 
 /**
+ * Writes handheld files (settings, game lists, state files) as one change: each is one History entry with Undo.
+ * Refused unless every file still has `expectSha` (null: must not exist yet). `remove` takes a file off the card;
+ * undo puts it back. Undo after a later change to the same file is refused.
+ */
+export async function applyHandheldEdits(
+  drive: Drive,
+  options: { title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  return exclusive(drive, () => runEdits(drive, { label: null, title: options.title, edits: options.edits, handheld: true }, onProgress), { status: 'failed', reason: 'other' })
+}
+
+/**
  * Works out how to set plain files aside, as one change that undo can put back. `paths` are paths inside the
  * games partition (with the partition label first when the card has more than one, as game ids have).
  * Saves, game lists, BIOS files, themes, studio folders, links and folders are left where they are, and the
@@ -1262,16 +1289,19 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
     const cheatPath = typeof path === 'string' && CHEAT_FILE.test(path)
     // A picture made smaller in place: it existed, so its saved copy and its hash must be there for undo to put it back.
     const resizedPicture = created === false && typeof path === 'string' && PICTURE_FILE.test(path) && copy !== null && origSha !== null
-    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture || cheatPath || resizedPicture)) return null
+    const handheld = typeof path === 'string' && HANDHELD_PATH.test(path)
+    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture || cheatPath || resizedPicture || handheld)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
     if (origSha !== null && (typeof origSha !== 'string' || !SHA256.test(origSha))) return null
-    if (typeof newSha !== 'string' || !SHA256.test(newSha)) return null
+    const removed = item.removed === true
+    if (removed && (!handheld || typeof path !== 'string' || !HANDHELD_REMOVABLE.test(path) || copy === null || origSha === null || newSha !== ABSENT_SHA)) return null
+    if (!removed && (typeof newSha !== 'string' || !SHA256.test(newSha))) return null
     if (typeof origBytes !== 'number' || !Number.isSafeInteger(origBytes) || origBytes < 0) return null
     if (typeof newBytes !== 'number' || !Number.isSafeInteger(newBytes) || newBytes < 0) return null
     if (typeof created !== 'boolean') return null
-    out.push({ path, copy: copy as string | null, origSha: origSha as string | null, origBytes, newSha, newBytes, created })
+    out.push({ path: path as string, copy: copy as string | null, origSha: origSha as string | null, origBytes, newSha: newSha as string, newBytes, created, ...(removed ? { removed: true } : {}) })
   }
   return out
 }
@@ -1813,7 +1843,7 @@ function sha256Of(data: Buffer): string {
 
 async function runEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean; cheats?: boolean; resize?: boolean; group?: ChangeGroupTag },
+  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean; cheats?: boolean; resize?: boolean; handheld?: boolean; group?: ChangeGroupTag },
   onProgress: OnProgress
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
@@ -1830,10 +1860,12 @@ async function runEdits(
     const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
     const cheat = options.cheats === true
     const resized = options.resize === true && e.expectSha !== null && PICTURE_FILE.test(e.path)
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture || cheat || resized) || isSaveFileName(baseName(e.path))) return failed('other')
+    const handheld = options.handheld === true && HANDHELD_PATH.test(e.path)
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture || cheat || resized || handheld) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
+    if (e.remove === true && (!handheld || !HANDHELD_REMOVABLE.test(e.path) || e.expectSha === null)) return failed('other')
     if (!Buffer.isBuffer(e.next) || e.next.length > MAX_EDIT_BYTES) return failed('other')
   }
 
@@ -1861,14 +1893,16 @@ async function runEdits(
     }
     steps = edits.map((e, i) => {
       const original = currents[i]
+      const removed = e.remove === true
       return {
         path: e.path,
         copy: original ? `${archiveBase}/${e.path}` : null,
         origSha: original ? sha256Of(original) : null,
         origBytes: original ? original.length : 0,
-        newSha: sha256Of(e.next),
-        newBytes: e.next.length,
-        created: original === null
+        newSha: removed ? ABSENT_SHA : sha256Of(e.next),
+        newBytes: removed ? 0 : e.next.length,
+        created: original === null,
+        ...(removed ? { removed: true } : {})
       }
     })
     for (const step of steps) {
@@ -1909,6 +1943,12 @@ async function runEdits(
         await keepFirstOriginal(root, e.path, original, wrote)
       }
       applied.push({ step, original })
+      if (step.removed) {
+        await unlink(absOf(root, e.path))
+        if ((await entryAt(root, e.path)) !== null) throw new Stop('other')
+        onProgress({ done: i + 1, total: edits.length })
+        continue
+      }
       if (original === null && options.cheats === true) await ensureDirs(root, e.path.split('/').slice(0, -1), created)
       await writeFileAtomic(root, e.path, e.next, original !== null, created)
       const back = await readFile(absOf(root, e.path))
@@ -1936,7 +1976,9 @@ async function runEdits(
     try {
       const now = await entryAt(root, item.step.path)
       const data = now && now.isFile() ? await readFile(absOf(root, item.step.path)) : null
-      if (item.step.created) {
+      if (item.step.removed) {
+        if (data === null && item.original) await writeFileAtomic(root, item.step.path, item.original, false, [])
+      } else if (item.step.created) {
         if (data !== null && sha256Of(data) === item.step.newSha) await unlink(absOf(root, item.step.path))
       } else if (item.original && (data === null || sha256Of(data) !== item.step.origSha)) {
         await writeFileAtomic(root, item.step.path, item.original, true, [])
@@ -2086,6 +2128,20 @@ async function undoEdit(root: string, e: EditStep): Promise<string | null> {
   const info = await entryAt(root, e.path)
   const now = info && info.isFile() ? await readFile(absOf(root, e.path)) : null
   const nowSha = now === null ? null : sha256Of(now)
+  if (e.removed) {
+    // Put the saved copy back, only while the file is still absent (or already the original).
+    if (nowSha === e.origSha) return null
+    if (nowSha !== null) return 'This file has changed since it was edited.'
+    if (!e.copy || e.origSha === null) return MOVE_FAILED
+    const copy = await readFile(absOf(root, e.copy)).catch(() => null)
+    if (copy === null || sha256Of(copy) !== e.origSha) {
+      return 'The saved copy of this file is missing or damaged, so the file was left alone.'
+    }
+    await writeFileAtomic(root, e.path, copy, false, [])
+    const back = await readFile(absOf(root, e.path))
+    if (sha256Of(back) !== e.origSha) throw new Stop('other')
+    return null
+  }
   if (e.created) {
     if (nowSha === null) return null
     if (nowSha !== e.newSha) return 'This file has changed since it was edited.'

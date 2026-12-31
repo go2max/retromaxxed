@@ -12,6 +12,8 @@ interface Loaded {
   detection: FirstStartDetection
   choices: Choice[]
   plans: FirstStartPlan[]
+  kept: 'ok' | 'no-key'
+  saved: { state: { system: string; ticks: string[] } | null; damaged: boolean }
 }
 
 const sourceText = (sources: FirstStartSource[]): string =>
@@ -97,6 +99,7 @@ function FirstStartScreen({ run }: ToolScreenProps) {
   const [choice, setChoice] = useState<string | null>(null)
   const [ticks, setTicks] = useState<Record<string, boolean>>({})
   const [message, setMessage] = useState<string | null>(null)
+  const [keptNote, setKeptNote] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -108,7 +111,12 @@ function FirstStartScreen({ run }: ToolScreenProps) {
       }
       const value = result.value as Loaded
       setLoaded(value)
-      setChoice(value.detection.suggested)
+      // The person's own earlier choice for this card wins over the suggestion.
+      const earlier = value.saved.state
+      setChoice(earlier?.system ?? value.detection.suggested)
+      setTicks(Object.fromEntries((earlier?.ticks ?? []).map((t) => [t, true])))
+      if (value.saved.damaged) setKeptNote('The saved ticks for this card could not be read. The old file was kept aside on this computer, and the list starts empty.')
+      else if (value.kept === 'no-key') setKeptNote("This card can't be told apart from others on this computer, so its ticks are kept for this window only.")
     })
     return () => {
       cancelled = true
@@ -118,7 +126,33 @@ function FirstStartScreen({ run }: ToolScreenProps) {
 
   const plan = loaded && choice ? loaded.plans.find((p) => p.id === choice) ?? null : null
 
-  const toggle = (key: string) => setTicks((prev) => ({ ...prev, [key]: !prev[key] }))
+  // Keeps the chosen system and the ticks on this computer, for this card. The window sends names only.
+  const keep = async (system: string | null, next: Record<string, boolean>) => {
+    if (system === null) return
+    const names = Object.keys(next).filter((k) => next[k])
+    const result = await run('setState', { system, ticks: names })
+    if (!result.ok) setMessage(problemText(result))
+  }
+  const toggle = (key: string) => {
+    const next = { ...ticks, [key]: !ticks[key] }
+    setTicks(next)
+    void keep(choice, next)
+  }
+  const pickSystem = (id: string) => {
+    setChoice(id)
+    void keep(id, ticks)
+  }
+  const startOver = async () => {
+    const result = await run('startOver')
+    if (!result.ok) {
+      setMessage(problemText(result))
+      return
+    }
+    setTicks({})
+    setChoice(loaded?.detection.suggested ?? null)
+    setKeptNote(null)
+    setMessage('Started over. Nothing is ticked.')
+  }
 
   const save = async (format: 'text' | 'page') => {
     if (!choice) return
@@ -148,13 +182,19 @@ function FirstStartScreen({ run }: ToolScreenProps) {
                 name="first-start-system"
                 value={c.id}
                 checked={choice === c.id}
-                onChange={() => setChoice(c.id)}
+                onChange={() => pickSystem(c.id)}
               />{' '}
               {c.id === 'general' ? 'Not listed: general steps' : c.name}
             </label>
           ))}
         </fieldset>
         {!choice && <p>Choose a system above to see its steps.</p>}
+        {keptNote && <p role="status" className="muted small">{keptNote}</p>}
+        <p>
+          <button type="button" className="outline" onClick={() => void startOver()}>
+            Start over
+          </button>
+        </p>
       </section>
 
       {plan && (

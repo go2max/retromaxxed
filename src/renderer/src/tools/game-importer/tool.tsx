@@ -13,6 +13,8 @@ interface PlanItem {
   console: string | null
   to: string | null
   group: string | null
+  /** False for the tracks of a set (a .bin of a .cue): they are copied with their sheet and not counted as games. */
+  counts: boolean
   warning: string | null
   folderReason: string | null
   zipped: boolean
@@ -92,13 +94,15 @@ interface Outcome {
   undoText?: string
   /** The plan for the files that still need a console after a copy, or null. */
   next?: PlanView | null
+  /** After Stop: the consoles already chosen, so they need not be chosen again. */
+  keptChoices?: Record<string, string>
 }
 
 /** Sizes a person reads: KB under 1 MB, MB under 1 GB, GB after that. */
 const mb = (bytes: number) =>
   bytes < 1e6 ? `${Math.max(1, Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 
-function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreenProps) {
+function Screen({ driveId, run, cancel, progress, openTool, start, startId }: ToolScreenProps) {
   const help = useHelpLevel()
   // "Do it for me" shows the filled-in console with its reason and a Change control. Until the person has answered,
   // or in "Let me decide", every choice is shown open.
@@ -117,6 +121,8 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
   const waitingDrop = useRef(false)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
+  /** True while the copy runs, so the progress line says "Copying" and not "Reading". */
+  const [copying, setCopying] = useState(false)
   // Off unless the person ticks it. The copy never waits for the test.
   const [testAfter, setTestAfter] = useState(false)
   const [tests, setTests] = useState<CopyTestView | null>(null)
@@ -268,7 +274,9 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
     setBusy(true)
     setMessage(null)
     setTests(null)
+    setCopying(true)
     const value = explain(await run('copy', { planId: plan.planId, choices, zipFolders, anyway, testAfter }))
+    setCopying(false)
     setBusy(false)
     if (!value) return afterCopy()
     if (value.status === 'refused') {
@@ -278,7 +286,7 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
     setOutcome(value)
     // Files that still need a console stay on the screen, with their question: answering adds them.
     setPlan(value.next ?? null)
-    setChoices({})
+    setChoices(value.keptChoices ?? {})
     setZipFolders([])
     setAnyway([])
     setOpenTypes({})
@@ -292,7 +300,7 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
   // Ready games by console, with count and size: the one screen's summary before the one button.
   const totals = [...readyNames.reduce((m, i) => {
     const t = m.get(i.console ?? '') ?? { name: i.console ?? '', count: 0, bytes: 0 }
-    t.count += 1
+    if (i.counts) t.count += 1
     t.bytes += i.bytes
     return m.set(i.console ?? '', t)
   }, new Map<string, { name: string; count: number; bytes: number }>()).values()]
@@ -303,7 +311,7 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
   const alreadyCount = refusedItems.filter((i) => /already on the card/.test(i.reason ?? '')).length
   const otherRefused = refusedItems.length - alreadyCount
   const openQuestions = plan?.needChoice.reduce((n, need) => n + need.files, 0) ?? 0
-  const addCount = readyNames.length
+  const addCount = readyNames.filter((i) => i.counts).length
 
   return (
     <div className="importer" onDragOver={onDragOver} onDrop={onDrop}>
@@ -336,7 +344,16 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
             ))}
           </div>
         )}
-        {progress && <p className="muted small">Reading {mb(progress.done)} of {mb(progress.total)}…</p>}
+        {progress && (
+          <p className="muted small">
+            {copying ? 'Copying' : 'Reading'} {mb(progress.done)} of {mb(progress.total)}…{' '}
+            {copying && (
+              <button type="button" className="outline" onClick={cancel}>
+                Stop
+              </button>
+            )}
+          </p>
+        )}
         {message && (
           <p role="status" className="importer-message">
             {message}

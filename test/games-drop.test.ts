@@ -3,6 +3,7 @@ import { allConsoles } from '../src/core/consoles'
 import { planImport } from '../src/core/game-import'
 import {
   consoleForFolderName,
+  isDroppedGame,
   isOnCard,
   isPlainAbsolute,
   leftOutLine,
@@ -96,8 +97,15 @@ describe('folder walk: limits and what is left out', () => {
     expect(byReason['hidden or system files']).toBe(1)
     expect(byReason['links, which are never followed']).toBe(1)
     expect(byReason['devices and other special files']).toBe(1)
-    expect(byReason['files no console uses']).toBe(1)
+    expect(byReason['files that are not games']).toBe(1)
     expect(leftOutLine(r.leftOut)).toBe('4 other files are left alone.')
+  })
+
+  it('notes, covers and programs are not games, except in the folder of a console that uses them', () => {
+    const folders = (ext: string) => ({ '.txt': ['onscripter'], '.png': ['pico-8/carts'], '.exe': ['dos'], '.gba': ['gba'], '.md': ['genesis'] })[ext] ?? []
+    const game = (name: string, hint: string | null = null) => isDroppedGame(name, hint, folders)
+    expect([game('notes.txt'), game('cover.png', 'gba'), game('setup.exe'), game('readme.md'), game('LICENSE')]).toEqual([false, false, false, false, false])
+    expect([game('story.txt', 'onscripter'), game('GAME.EXE', 'dos'), game('Mario.gba'), game('Sonic.md')]).toEqual([true, true, true, true])
   })
 
   it('does not walk deeper than the depth limit, and counts the folders it skips', async () => {

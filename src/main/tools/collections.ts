@@ -70,7 +70,7 @@ async function write(context: ToolContext, run: () => Promise<SaveResult>, actio
       undo:
         action === 'saved'
           ? 'Use Remove on the Collections screen. The handheld takes its collection off at the next start.'
-          : 'Move the list back from the archive folder on the card, or save it again.'
+          : 'Use Undo on this change in History.'
     })
   }
   return { ...outcome, screen: await collectionScreen(context.drive) }

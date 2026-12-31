@@ -179,7 +179,7 @@ function CollectionsScreen({ run, progress, picked: handed }: ToolScreenProps) {
     }
     const outcome = result.value as { status: string; reason?: string; screen?: CollectionScreen }
     if (outcome.screen) apply(outcome.screen)
-    if (outcome.status === 'done') setMessage(`Removed: ${list.name}. The handheld takes it off at its next start. The list is kept in the archive folder on the card.`)
+    if (outcome.status === 'done') setMessage(`Removed: ${list.name}. The handheld takes it off at its next start. The list is kept, and Undo in History puts it back.`)
     else if (outcome.status === 'changed') setMessage('The card changed since you looked. Reading it again.')
     else setMessage(outcome.reason ?? PROBLEMS.failed)
   }
@@ -342,6 +342,11 @@ function CollectionsScreen({ run, progress, picked: handed }: ToolScreenProps) {
           )}
 
           {dirty && <p className="co-stale">Not saved to the card yet.</p>}
+          {!busy && (!canSave || !hasGames) && (
+            <p className="co-note">
+              {!canSave ? 'Type a name for the list first.' : source === 'tag' ? 'Choose a tag that has games.' : 'Pick at least one game first.'}
+            </p>
+          )}
           <div className="co-actions">
             <button type="button" className="primary" disabled={busy || !canSave || !hasGames} onClick={() => void save()}>
               Save to the card

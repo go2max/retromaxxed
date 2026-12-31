@@ -27,12 +27,14 @@ import {
   folderReason,
   MAX_IMPORT_FILES,
   MAX_SHEET_BYTES,
+  countsAsGame,
   planImport,
   type ImportPlan,
   type IncomingFile,
 } from '../../core/game-import'
 import { gamesPartitions } from '../../core/scan'
 import {
+  isDroppedGame,
   isOnCard,
   leftOutLine,
   MAX_DROP_FILES,
@@ -99,7 +101,7 @@ export async function stageDrop(drive: Drive, paths: string[]): Promise<{ ok: tr
   const roots = parts.map((p) => p.mountPath).filter((r): r is string => typeof r === 'string')
   if (roots.length === 0) return { ok: false, reason: "No games partition was found on this card." }
   if (paths.some((p) => isOnCard(p, roots))) return { ok: false, reason: 'Those files are on the card. Drop files from the computer.' }
-  const walked = await walkDrop(paths, nodeIo, allConsoles(), (name) => consolesForExt(extname(name).toLowerCase()).length > 0)
+  const walked = await walkDrop(paths, nodeIo, allConsoles(), (name, hint) => isDroppedGame(name, hint, (ext) => consolesForExt(ext).map((c) => c.folder)))
   const before = stagedDrops.get(drive.id)
   const files = [...(before?.files ?? []), ...walked.files].slice(0, MAX_DROP_FILES)
   const leftOut = mergeLeftOut(before?.leftOut ?? [], walked.leftOut)
@@ -284,6 +286,7 @@ function publicPlan(plan: ImportPlan, planId: string, session: Session, zipped: 
       folder: i.folder,
       folderFrom: i.folderFrom,
       folderReason: i.folder ? folderReason(i.folderFrom, extname(i.name).toLowerCase(), consoleName(i.folder)) : null,
+      counts: countsAsGame(i),
       group: i.group,
       to: i.rel,
       warning: i.warning
@@ -667,6 +670,8 @@ const copy: ToolAction = async (context, args) => {
     if (info !== null && info.isFile() && info.size === item.bytes) copiedRels.add(item.rel!)
     else notCopied.push(item.name)
   }
+  // Games, not files: a set (a .cue and its .bin) is one game.
+  const gamesCopied = ready.filter((i) => copiedRels.has(i.rel!) && countsAsGame(i)).length
   const items = ready.map((i) => ({ name: i.name, console: consoleName(i.folder!), to: i.rel! }))
   const copiedItems = ready.filter((i) => copiedRels.has(i.rel!)).map((i) => ({ name: i.name, console: consoleName(i.folder!), to: i.rel! }))
   // Measured saving: the original sizes minus the zips, for zips that are on the card now.
@@ -686,14 +691,14 @@ const copy: ToolAction = async (context, args) => {
   const anywayNote = anywayCopied.length > 0 ? ` ${files(anywayCopied.length)} ${anywayCopied.length === 1 ? 'was' : 'were'} copied although scanners warned. History says how many.` : ''
   if (testAfter === true) startTestsAfter(context, session, ready, copiedRels)
   if (outcome.status === 'done') {
-    lastAdded.set(drive.id, { changeId: outcome.changeId, games: copiedRels.size })
+    lastAdded.set(drive.id, { changeId: outcome.changeId, games: gamesCopied })
     await context.record({ action: 'import', title, items, result: 'done', ...(anywayReason ? { reason: anywayReason } : {}) })
     await dropZips(session)
     // Files that still need a console are kept, so the answer can add them: a new plan holds only those.
     const unclear = now.items.filter((i) => i.status === 'needs-choice')
     const next = unclear.length > 0 ? await keepUnclear(context, session, unclear.map((i) => i.id)) : null
     if (!next) sessions.delete(drive.id)
-    const n = copiedRels.size
+    const n = gamesCopied
     return {
       status: 'done',
       copied: n,
@@ -708,8 +713,12 @@ const copy: ToolAction = async (context, args) => {
   const reason = failureText(outcome.reason)
   await context.record({ action: 'import', title, items: copiedItems, result: copiedRels.size === 0 ? 'failed' : 'partly', reason: anywayReason ? `${reason} ${anywayReason}` : reason })
   await dropZips(session)
-  sessions.delete(drive.id)
+  // Stopped by the person, and nothing is left on the card: the same files stay on the screen, so nobody has to drop them again.
+  const again = context.signal.aborted && copiedRels.size === 0 ? await keepUnclear(unstopped(context), session, now.items.filter((i) => i.status === 'ready' || i.status === 'needs-choice').map((i) => i.id), choices) : null
+  if (!again) sessions.delete(drive.id)
   return {
+    next: again,
+    keptChoices: again ? choices : undefined,
     status: copiedRels.size === 0 ? 'failed' : 'partly',
     copied: copiedRels.size,
     notCopied,
@@ -753,11 +762,14 @@ const testResults: ToolAction = async (context) => {
   }
 }
 
+/** The same context with a fresh signal: planning again after Stop is not part of the copy that was stopped. */
+const unstopped = (context: ToolContext): ToolContext => ({ ...context, signal: new AbortController().signal })
+
 /**
  * The files that still need a console after a copy, as a session of their own: the same files, with the same
  * choices to make. Returns the plan to show, or null when none could be planned.
  */
-async function keepUnclear(context: ToolContext, session: Session, ids: number[]): Promise<ReturnType<typeof publicPlan> | null> {
+async function keepUnclear(context: ToolContext, session: Session, ids: number[], choices: Record<string, string> = {}): Promise<ReturnType<typeof publicPlan> | null> {
   const next: Session = {
     ...session,
     planId: randomBytes(8).toString('hex'),
@@ -775,13 +787,13 @@ async function keepUnclear(context: ToolContext, session: Session, ids: number[]
     leftOut: [],
   }
   sessions.set(context.drive.id, next)
-  const preview = await replan(context, { planId: next.planId, choices: {}, zipFolders: [], anyway: [] })
+  const preview = await replan(context, { planId: next.planId, choices, zipFolders: [], anyway: [] })
   if ('refused' in preview) {
     sessions.delete(context.drive.id)
     return null
   }
   next.lastSignature = preview.plan.signature
-  next.lastChoices = choicesKey({}, next.zipFolders, next.anyway)
+  next.lastChoices = choicesKey(choices, next.zipFolders, next.anyway)
   return publicPlan(preview.plan, next.planId, next, preview.zipped)
 }
 

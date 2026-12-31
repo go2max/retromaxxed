@@ -26,7 +26,7 @@ describe('one list of sections', () => {
 
   it('the sidebar list and the bar both draw that one list (SectionTabs), and the bar is left out on a wide window', () => {
     const report = read(join(SRC, 'Report.tsx'))
-    expect(report).toContain("createPortal(<SectionTabs value={tab} onChange={(id) => { onSectionPick?.(); changeTab(id) }} vertical />, sections)")
+    expect(report).toContain("createPortal(<SectionTabs value={tab} onChange={pickSection} vertical />, sections)")
     expect(report).toContain('bar={!wide}')
     expect(read(join(SRC, 'Tabs.tsx'))).toContain('aria-orientation={vertical ?')
   })
@@ -197,7 +197,7 @@ describe('the open card while Settings, Help or Start is open', () => {
     expect(app).toContain('const backTo')
     expect(app).toContain('if (report) setBackTo(report)')
     expect(app).toContain('onSectionPick={backToCard}')
-    expect(read(join(SRC, 'Report.tsx'))).toContain('onSectionPick?.(); changeTab(id)')
+    expect(read(join(SRC, 'Report.tsx'))).toMatch(/const pickSection = \(id: TabId\) => \{[^}]*onSectionPick\?\.\(\)[\s\S]*?else changeTab\(id\)/)
   })
 
   it('the explanation line under Settings is gone', () => {

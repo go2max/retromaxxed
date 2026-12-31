@@ -28,6 +28,7 @@ import { scanThemes, themesConf, type ThemeScan } from './themes'
 import { isThemeName } from './theme-name'
 import { MAX_WIFI_CHECK_BYTES, parseWifiCheck, WIFI_CHECK_FILE, wifiView, type WifiView } from './wifi-check'
 import type { ConsoleSummary, Drive } from './types'
+import { applyHandheldEdits, type TextEdit } from './changes'
 
 /*
  * The handheld side of the app: the helper that goes on the card's Tools menu, its settings file, and the background
@@ -892,31 +893,47 @@ export async function saveSettings(
   const chosen = choices === undefined ? undefined : validChoices(choices)
   if (choices !== undefined && chosen === null) return { status: 'failed', reason: 'invalid' }
   if (version !== null && (typeof version !== 'string' || !SHA256.test(version))) return { status: 'failed', reason: 'invalid' }
-  return writeCard(drive, async (root) => {
-    const studio = join(root, FOLDER)
+  const card = await cardFor(drive).catch(() => null)
+  if (!card?.ok) return { status: 'failed', reason: 'not-supported' }
+  try {
+    const studio = join(card.root, FOLDER)
     await ensureFolder(studio)
     const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
     const currentVersion = current.kind === 'file' ? current.version : null
-    if (currentVersion !== version) throw new Changed()
+    if (currentVersion !== version) return { status: 'changed' }
     const parsed = current.kind === 'file' ? parseFull(current.text) : null
     const next = chosen === undefined || chosen === null ? parsed?.choices ?? {} : chosen
     // A screen effect can only be one the handheld listed at its last start. Any other name is refused, nothing is written.
     const listed = await readEffectList(studio)
     for (const id of EFFECT_IDS) {
       const name = next[id]
-      if (name !== undefined && !listed?.options.some((option) => option.name === name)) throw new Refused('effect-not-listed')
+      if (name !== undefined && !listed?.options.some((option) => option.name === name)) return { status: 'failed', reason: 'effect-not-listed' }
     }
-    await writeFileSafely(
-      studio,
-      SETTINGS,
-      Buffer.from(
-        formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, helpLevel ?? parsed?.helpLevel ?? null, removeCopies === true, duplicateLinesToKeep(parsed?.duplicates ?? null, computed)),
-        'utf8'
-      )
+    const bytes = Buffer.from(
+      formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, helpLevel ?? parsed?.helpLevel ?? null, removeCopies === true, duplicateLinesToKeep(parsed?.duplicates ?? null, computed)),
+      'utf8'
     )
-    // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
-    if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))
-  })
+    const edits: TextEdit[] = [{ path: `${FOLDER}/${SETTINGS}`, next: bytes, expectSha: version }]
+    // Turning the clock choice off removes the last-seen time as well, so nothing is left behind. It is in the same change.
+    if (!valid.setClock) {
+      const clock = await readFileSafely(join(studio, STATE_FOLDER, CLOCK_SEEN), MAX_SETTINGS_BYTES)
+      if (clock.kind === 'file') edits.push({ path: `${FOLDER}/${STATE_FOLDER}/${CLOCK_SEEN}`, next: Buffer.alloc(0), expectSha: clock.version, remove: true })
+    }
+    return await applyAsHandheld(drive, 'Saved handheld settings', edits)
+  } catch (error) {
+    return { status: 'failed', reason: reasonOf(error) }
+  }
+}
+
+/** Writes handheld files as one change in History (undo puts them back). The window sees the same plain outcomes as before. */
+async function applyAsHandheld(drive: Drive, title: string, edits: TextEdit[]): Promise<HandheldOutcome> {
+  const outcome = await applyHandheldEdits(drive, { title, edits })
+  if (outcome.status === 'done') return { status: 'done' }
+  if (outcome.status === 'failed' && outcome.reason === 'changed-since-preview') return { status: 'changed' }
+  if (outcome.status === 'failed' && (outcome.reason === 'no-room' || outcome.reason === 'card-removed')) {
+    return { status: 'failed', reason: outcome.reason === 'no-room' ? 'card-full' : 'card-removed' }
+  }
+  return { status: 'failed', reason: 'other' }
 }
 
 /**
@@ -1078,7 +1095,6 @@ async function writeNew(dir: string, name: string, bytes: Buffer): Promise<void>
 /* ---- Collections: one list per collection the handheld shows in its menu (see boot.sh, "Collections") ---- */
 
 const COLLECTIONS = 'collections'
-const COLLECTIONS_ARCHIVE = join('.rk3326-studio', 'archive', 'collections')
 const LIST_SUFFIX = '.list'
 const COLLECTION_NOTES_FILE = 'collections-notes.txt'
 export const MAX_LIST_BYTES = 512 * 1024
@@ -1139,46 +1155,45 @@ export async function saveCollectionList(drive: Drive, name: string, text: strin
   const bytes = Buffer.from(text, 'utf8')
   if (!LIST_NAME.test(name) || bytes.length > MAX_LIST_BYTES) return { status: 'failed', reason: 'invalid' }
   if (version !== null && !SHA256.test(version)) return { status: 'failed', reason: 'invalid' }
-  return writeCard(drive, async (root) => {
-    const studio = join(root, FOLDER)
-    await ensureFolder(studio)
-    const dir = join(studio, COLLECTIONS)
+  const card = await cardFor(drive).catch(() => null)
+  if (!card?.ok) return { status: 'failed', reason: 'not-supported' }
+  try {
+    const dir = join(card.root, FOLDER, COLLECTIONS)
+    await ensureFolder(join(card.root, FOLDER))
     await ensureFolder(dir)
     const file = `${name}${LIST_SUFFIX}`
     const current = await readFileSafely(join(dir, file), MAX_LIST_BYTES)
     if (version === null) {
-      if (current.kind !== 'missing') throw new Changed()
-      const taken = (await readdir(dir)).some((n) => n.toLowerCase() === file.toLowerCase())
-      if (taken) throw new Changed()
+      if (current.kind !== 'missing') return { status: 'changed' }
+      if ((await readdir(dir)).some((n) => n.toLowerCase() === file.toLowerCase())) return { status: 'changed' }
     } else if (current.kind !== 'file' || current.version !== version) {
-      throw new Changed()
+      return { status: 'changed' }
     }
-    await writeFileSafely(dir, file, bytes)
-  })
+    return await applyAsHandheld(drive, `Saved collection: ${name}`, [{ path: `${FOLDER}/${COLLECTIONS}/${file}`, next: bytes, expectSha: version }])
+  } catch (error) {
+    return { status: 'failed', reason: reasonOf(error) }
+  }
 }
 
 /**
- * Takes a list off the card by moving it to the archive, where it can be found again. Nothing is deleted. The
- * handheld removes the collection it made from that list at its next start.
+ * Takes a list off the card as one change in History. The saved copy stays there, and Undo puts the list back.
+ * The handheld removes the collection it made from that list at its next start.
  */
 export async function archiveCollectionList(drive: Drive, name: string, version: string): Promise<HandheldOutcome> {
   if (!LIST_NAME.test(name) || !SHA256.test(version)) return { status: 'failed', reason: 'invalid' }
-  return writeCard(drive, async (root) => {
-    const dir = join(root, FOLDER, COLLECTIONS)
+  const card = await cardFor(drive).catch(() => null)
+  if (!card?.ok) return { status: 'failed', reason: 'not-supported' }
+  try {
+    const dir = join(card.root, FOLDER, COLLECTIONS)
     const file = `${name}${LIST_SUFFIX}`
     const current = await readFileSafely(join(dir, file), MAX_LIST_BYTES)
-    if (current.kind !== 'file' || current.version !== version) throw new Changed()
-    let folder = root
-    for (const part of COLLECTIONS_ARCHIVE.split(/[\\/]/)) {
-      folder = join(folder, part)
-      await ensureFolder(folder)
-    }
-    let target = join(root, COLLECTIONS_ARCHIVE, file)
-    if ((await kindOf(target)) !== 'missing') {
-      target = join(root, COLLECTIONS_ARCHIVE, `${name}-${randomBytes(3).toString('hex')}${LIST_SUFFIX}`)
-    }
-    await rename(join(dir, file), target)
-  })
+    if (current.kind !== 'file' || current.version !== version) return { status: 'changed' }
+    return await applyAsHandheld(drive, `Removed collection: ${name}`, [
+      { path: `${FOLDER}/${COLLECTIONS}/${file}`, next: Buffer.alloc(0), expectSha: version, remove: true }
+    ])
+  } catch (error) {
+    return { status: 'failed', reason: reasonOf(error) }
+  }
 }
 
 /**
