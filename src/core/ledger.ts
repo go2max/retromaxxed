@@ -154,7 +154,8 @@ class Refused extends Error {}
 export async function addToLedger(
   drive: Drive,
   vaultFolder: string | null,
-  entry: LedgerEntry
+  entry: LedgerEntry,
+  options: { onCard?: boolean } = {}
 ): Promise<LedgerWriteResult> {
   const none: LedgerWriteResult = { card: false, computer: false }
   try {
@@ -162,7 +163,8 @@ export async function addToLedger(
     const vault = vaultOf(vaultFolder)
     const block = formatEntry(entry, hiddenFor(drive, vault))
     if (block === null) return none
-    return await serial(() => appendToBoth(drive, vault, Buffer.from(block, 'utf8')))
+    // onCard false: the note is kept on this computer only, so the card is not written at all.
+    return await serial(() => appendToBoth(drive, vault, Buffer.from(block, 'utf8'), options.onCard !== false))
   } catch {
     return none
   }
@@ -189,7 +191,7 @@ export async function readLedger(drive: Drive, vaultFolder: string | null): Prom
 
 /* ---- Writing ---- */
 
-async function appendToBoth(drive: Drive, vault: string | null, block: Buffer): Promise<LedgerWriteResult> {
+async function appendToBoth(drive: Drive, vault: string | null, block: Buffer, onCard: boolean): Promise<LedgerWriteResult> {
   const result: LedgerWriteResult = { card: false, computer: false }
   const mount = mountOf(drive)
   const cardCopy = mount ? await readCopy(mount, FOLDER, true) : UNAVAILABLE
@@ -201,7 +203,7 @@ async function appendToBoth(drive: Drive, vault: string | null, block: Buffer): 
   const vaultCopy = vault && id ? await readCopy(vault, folderName(drive, id), false) : UNAVAILABLE
   if (id) knownIds.set(drive.id, id)
 
-  if (mount) {
+  if (mount && onCard) {
     try {
       const plan = planFor(cardCopy, vaultCopy, id, block)
       if (plan) {

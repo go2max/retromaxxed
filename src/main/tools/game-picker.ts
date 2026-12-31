@@ -192,6 +192,7 @@ const copy: ToolAction = async (context, args) => {
     .slice(0, 300)
     .map((p) => ({ name: p.title, console: p.consoleName, to: outcome.folder }))
   const result = outcome.status === 'done' ? 'done' : outcome.status === 'partly' ? 'partly' : 'failed'
+  // The copy only reads the card: its note is kept on this computer, never written to the card.
   await context.record({
     action: 'copy',
     title: `Copied ${copied.size} games to a new folder`,
@@ -199,7 +200,7 @@ const copy: ToolAction = async (context, args) => {
     reason: copied.size > items.length ? `${copied.size - items.length} more games are listed in ${outcome.folder}/pocket-library.json` : undefined,
     result,
     undo: `To undo, delete the new folder "${outcome.folder}" yourself. Nothing on the card was changed.`
-  })
+  }, { onCard: false })
   return {
     status: outcome.status,
     folder: outcome.folder,

@@ -1,7 +1,7 @@
 // Presses the disc, rest, unpack and picker tools through the window, as a person does, on the sample card.
 // Prints one line per tool: "pass" or what is wrong. Exits 1 on any fault.
 // Run from the repo root after `npx electron-vite build`:  xvfb-run -a node scripts/walk/discs.mjs
-// Only the open and save dialogs are faked (in the main process). Each run gets its own settings folder.
+// Only the open dialog is faked (in the main process). Each run gets its own settings folder.
 import { _electron as electron } from 'playwright-core'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -11,12 +11,6 @@ import { join, resolve } from 'node:path'
 
 const ROOT = resolve(process.cwd())
 const WORK = mkdtempSync(join(tmpdir(), 'walk-discs-'))
-const PACK = join(WORK, 'pack')
-mkdirSync(PACK, { recursive: true })
-writeFileSync(join(PACK, 'Alpha.gb'), 'GBTEST-ALPHA-0001')
-writeFileSync(join(PACK, 'Bravo.gb'), 'GBTEST-BRAVO-0002')
-writeFileSync(join(PACK, 'walk.ips'), Buffer.concat([Buffer.from('PATCH'), Buffer.from([0, 0, 0, 0, 1]), Buffer.from('X'), Buffer.from('EOF')]))
-writeFileSync(join(PACK, 'fix.ips'), 'PATCHDATA')
 
 const results = []
 const pass = (name) => results.push([name, 'pass'])
@@ -59,8 +53,6 @@ const body = () => page.evaluate(() => document.body.innerText.replace(/\n+/g, '
 // Waits up to a few seconds for a text to show (a busy machine can take longer than a fixed wait).
 const waitText = async (t, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if ((await body()).includes(t)) return true; await page.waitForTimeout(250) } return false }
 const fakeOpen = (paths) => app.evaluate(({ dialog }, fp) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: fp }) }, paths)
-const fakeCancel = () => app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] }) })
-const fakeSave = (p) => app.evaluate(({ dialog }, fp) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: fp }) }, p)
 // A tool that is open stays open when the Tools tab is clicked (by design), so go Back to tools first, as a person does.
 const openTool = async (title) => {
   const back = page.getByRole('button', { name: 'Back to tools' })
@@ -253,6 +245,25 @@ await check('Unpack zipped games', async () => {
   if (n < 1) return 'History has no Undo for the unpack'
   if (existsSync(iso)) return 'Undo did not take the unpacked file back'
   if (!sameSnapshot(before, cardFiles(sd))) return 'Undo did not give the card back as it was'
+  return null
+})
+
+// 4. Pick a smaller set of games: the copy goes to a new folder on this computer. The card must not change at all,
+// not even the repair ledger: the note of the copy is kept on this computer only.
+await check('Pick a smaller set of games', async () => {
+  const sd = sampleDir()
+  const before = snapshot(sd)
+  const out = join(WORK, 'picked'); mkdirSync(out, { recursive: true })
+  await openTool('Pick a smaller set of games')
+  await fakeOpen([out])
+  await page.getByRole('button', { name: /Copy \d+ games to a new folder/ }).click()
+  if (!(await waitText('games to “'))) return 'the screen does not say the games were copied'
+  if (!readdirSync(out).length) return 'the new folder is empty'
+  const now = snapshot(sd)
+  if (!sameSnapshot(before, now)) {
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(now)])].filter((k) => before[k] !== now[k])
+    return 'the card changed: ' + changed.slice(0, 5).join(', ')
+  }
   return null
 })
 

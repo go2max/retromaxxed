@@ -595,3 +595,13 @@ describe('names that only look private', () => {
     }
   })
 })
+
+describe('a note kept on this computer only', () => {
+  it('with onCard false, writes the computer copy and never creates the card ledger', async () => {
+    const result = await addToLedger(drive, vault, entry(), { onCard: false })
+    expect(result).toEqual({ card: false, computer: true })
+    await expect(lstat(await cardFile())).rejects.toThrow()
+    const read = await readLedger(drive, vault)
+    expect(read).not.toBeNull()
+  })
+})
