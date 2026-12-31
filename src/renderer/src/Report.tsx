@@ -25,7 +25,7 @@ import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
 import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
 import { Tabs, SectionTabs, type TabId } from './Tabs'
-import { ToolsTab, type HandedGame, type ToolStart } from './tools'
+import { ToolsTab, TOOLS_LIST, type HandedGame, type ToolStart } from './tools'
 import { HelpWithPage, HelpWord } from './help/HelpWord'
 import { HELP_TOOL_IDS } from './help/tool-ids'
 import { OPEN_PAGE } from './help/help-events'
@@ -791,6 +791,13 @@ export function Report({
     reloadGames?.()
     void changes.refreshHistory()
   }, [tab])
+  // "Tools" pressed while a tool is on screen goes back to the list. Coming back from Settings or Help, the tool stays open.
+  const pickSection = (id: TabId) => {
+    const toolsShown = document.getElementById('panel-tools')?.offsetParent != null
+    onSectionPick?.()
+    if (id === 'tools' && tab === 'tools' && toolsShown) window.dispatchEvent(new CustomEvent(TOOLS_LIST, { detail: report.driveId }))
+    else changeTab(id)
+  }
   const [dropRefused, setDropRefused] = useState<string | null>(null)
   const addGames = (start: ToolStart) => {
     setDropRefused(null)
@@ -912,7 +919,7 @@ export function Report({
         }}
       />
       {!(tab === 'tools' && toolOpen) && <HelpWithPage page={tab} />}
-      {wide && sections && createPortal(<SectionTabs value={tab} onChange={(id) => { onSectionPick?.(); changeTab(id) }} vertical />, sections)}
+      {wide && sections && createPortal(<SectionTabs value={tab} onChange={pickSection} vertical />, sections)}
       <Tabs
         value={tab}
         onChange={changeTab}

@@ -57,6 +57,9 @@ export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
   return result.message ?? PROBLEM_TEXT[result.reason]
 }
 
+/** Asks the Tools page of a card (its id is the detail) to go back to the list of tools. */
+export const TOOLS_LIST = 'studio:tools-list'
+
 /** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */
 export function ToolsTab({
   driveId,
@@ -119,6 +122,15 @@ export function ToolsTab({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [openId])
+  // "Tools" in the sidebar, pressed again: back to the list, by the same rules as Escape.
+  useEffect(() => {
+    if (openId === null) return
+    const onList = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === driveId && running.current === 0) leaveTool()
+    }
+    window.addEventListener(TOOLS_LIST, onList)
+    return () => window.removeEventListener(TOOLS_LIST, onList)
+  }, [openId, driveId])
   // While a tool is open, its card stays on screen (see card-hold.ts): a card that drops out of one poll keeps its result.
   useEffect(() => (openId === null ? undefined : holdCard(driveId)), [openId, driveId])
   // One stable function per open tool. A screen puts it in an effect (the status read on open), so a new one on every

@@ -13,3 +13,11 @@ describe('what a tool changed is shown on the other pages', () => {
     expect(report).toMatch(/if \(tab === 'tools' \|\| !toolRan\.current\) return\s+toolRan\.current = false\s+reloadGames\?\.\(\)\s+void changes\.refreshHistory\(\)/)
   })
 })
+
+describe('"Tools" pressed while a tool is open', () => {
+  it('goes back to the list only when the tool is on screen, never while it works', () => {
+    // Tried in the running app as well: from Games or Settings the open tool stays, a second press shows the list.
+    expect(read('Report.tsx')).toMatch(/id === 'tools' && tab === 'tools' && toolsShown/)
+    expect(read('tools/index.tsx')).toMatch(/detail === driveId && running\.current === 0\) leaveTool\(\)/)
+  })
+})
