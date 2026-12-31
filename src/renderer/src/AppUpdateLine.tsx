@@ -41,6 +41,42 @@ export function AppUpdateLine() {
   return (
     <div className="update-line">
       <p>{wordsFor(state)}</p>
+      {state.mac.place && (
+        <div className="update-mac">
+          <p>RetroMaxxed isn&rsquo;t in your Applications folder yet. Updates only work from there.</p>
+          <div className="update-actions">
+            <button className="link" onClick={() => run(() => window.studio.update.macMove(), "Couldn't move it. Try again.")}>
+              Move to Applications
+            </button>
+            {!state.mac.placeDeclined && (
+              <button className="link" onClick={() => run(() => window.studio.update.macNotNow(), "Couldn't save that. Try again.")}>
+                Not now
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {state.mac.chip && (
+        <div className="update-mac">
+          <p>This is the version for Intel Macs. Yours has an Apple chip; the other version is faster.</p>
+          {state.mac.inPlace && state.mac.chip === 'ready' && (
+            <button className="link" onClick={() => run(() => window.studio.update.macChipRestart(), "Couldn't restart. Try again.")}>
+              Restart now
+            </button>
+          )}
+          {state.mac.inPlace && state.mac.chip !== 'ready' && (
+            <button className="link" disabled={state.mac.chip === 'working'} onClick={() => run(() => window.studio.update.macChip(), "Couldn't get it. Try again.")}>
+              Get the Apple chip version
+            </button>
+          )}
+          {!state.mac.inPlace && state.mac.chipFile && (
+            <p>
+              Get {state.mac.chipFile} from the releases page, then put it in your Applications folder.
+            </p>
+          )}
+          {state.mac.chipMessage && <p role="status">{state.mac.chipMessage}</p>}
+        </div>
+      )}
       <div className="update-actions">
         {state.kind === 'ready' && (
           <button className="link" onClick={() => run(() => window.studio.update.restart(), "Couldn't restart. Try again.")}>
@@ -76,6 +112,7 @@ export function AppUpdateLine() {
         />
         <span>Check for updates when the app starts</span>
       </label>
+      {state.mac.problem && <p role="status">{state.mac.problem}</p>}
       {problem && <p role="status">{problem}</p>}
     </div>
   )

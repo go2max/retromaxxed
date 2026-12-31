@@ -438,7 +438,11 @@ const api = {
     skip: (version: string): Promise<UpdateView> => ipcRenderer.invoke('update:skip', version),
     restart: (): Promise<UpdateView> => ipcRenderer.invoke('update:restart'),
     installOnClose: (): Promise<UpdateView> => ipcRenderer.invoke('update:install-on-close'),
-    openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
+    openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page'),
+    macMove: (): Promise<UpdateView> => ipcRenderer.invoke('update:mac-move'),
+    macNotNow: (): Promise<UpdateView> => ipcRenderer.invoke('update:mac-not-now'),
+    macChip: (): Promise<UpdateView> => ipcRenderer.invoke('update:mac-chip'),
+    macChipRestart: (): Promise<void> => ipcRenderer.invoke('update:mac-chip-restart')
   },
   /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */
   settingsPlace: {

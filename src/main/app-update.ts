@@ -18,6 +18,7 @@ import { access, constants, mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 // The whole package, not a named import: it is a CommonJS module, and a named import stops the app from starting.
 import electronUpdater from 'electron-updater'
+import { macStartup, macUpdatesInPlace, macUpdater, macView, registerMacUpdateHandlers, type MacView } from './mac-update'
 import {
   DEFAULT_UPDATE_SETTINGS,
   DownloadRefused,
@@ -145,8 +146,9 @@ function realUpdaterFor(): Updater {
 export async function startUpdateChecks(freeNow: () => boolean): Promise<void> {
   isFree = freeNow
   loadSettings()
-  inPlace = isInstalledWindows() || (await isWritableAppImage())
-  if (inPlace && !updater) attachUpdater(realUpdaterFor())
+  if (process.platform === 'darwin') macStartup()
+  inPlace = isInstalledWindows() || (await isWritableAppImage()) || (process.platform === 'darwin' && (await macUpdatesInPlace()))
+  if (inPlace && !updater) attachUpdater(process.platform === 'darwin' ? macUpdater : realUpdaterFor())
   if (!settings.enabled) {
     state = { kind: 'off' }
     return
@@ -331,12 +333,13 @@ export function openReleasesPage(): Promise<void> {
 }
 
 /** What the window gets: the state, and whether the check on start is on. Two things: a check by hand works with it off. */
-export type UpdateView = UpdateState & { onStart: boolean }
+export type UpdateView = UpdateState & { onStart: boolean; mac: MacView }
 
-const view = (now: UpdateState): UpdateView => ({ ...now, onStart: settings.enabled })
+const view = (now: UpdateState): UpdateView => ({ ...now, onStart: settings.enabled, mac: macView() })
 
 /** The window's side: state, Check for updates, the switch, Skip, Restart now and Open on GitHub. */
 export function registerUpdateHandlers(): void {
+  registerMacUpdateHandlers(() => isFree(), async () => view(state))
   ipcMain.handle('update:get', (): UpdateView => view(state))
   ipcMain.handle('update:check', async (): Promise<UpdateView> => view(await checkNow()))
   ipcMain.handle('update:set-enabled', async (_event, value: unknown): Promise<UpdateView> => {
