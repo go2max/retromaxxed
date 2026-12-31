@@ -6,6 +6,7 @@ import { SafeFilesSettings } from './safe-files/SafeFilesSettings'
 import { AppUpdateLine } from './AppUpdateLine'
 import { useUpdateView } from './update-store'
 import { SettingsPlaceNote } from './SettingsPlaceNote'
+import { INDIE_OPEN, IndieTesterSettings } from './IndieGames'
 
 /**
  * The one Settings page, in the main area. Each part has its heading. The parts are the ones the sidebar's "Settings"
@@ -62,6 +63,12 @@ function SettingsPartsList({ focus }: { focus: SettingsFocus }) {
       <section className="settings-part settings-part-safe" id="settings-safe-files" data-part="safe-files" aria-labelledby="safe-files-title">
         <SafeFilesSettings part />
       </section>
+
+      {INDIE_OPEN && (
+        <section className="settings-part" id="settings-indie" data-part="indie-tester" aria-labelledby="settings-indie-title">
+          <IndieTesterSettings />
+        </section>
+      )}
 
       <section className="settings-part" id="settings-updates" data-part="updates" aria-labelledby="settings-updates-title">
         <h2 id="settings-updates-title" tabIndex={-1}>

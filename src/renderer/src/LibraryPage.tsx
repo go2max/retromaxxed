@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { indieTestersOpen } from '../../core/indie-games'
-import { LIBRARY_REPO } from '../../core/library-address'
 import type { LibraryRow } from '../../core/shared-library'
 import type { MineLine } from '../../preload/library-api'
 import { matchesText } from '../../core/search'
 import { formatSize } from './format'
 import { VIRUS_NOTICE, openedPanelFor, type ShareState } from './SaveShare'
+import { INDIE_OPEN, IndieGamesList } from './IndieGames'
 import './library-page.css'
 
 /*
@@ -18,28 +17,6 @@ const DAY = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 function dayText(day: string): string {
   const parsed = new Date(`${day}T12:00:00`)
   return Number.isNaN(parsed.getTime()) ? day : DAY.format(parsed)
-}
-
-/**
- * "Indie tester" (#302). Off, and disabled, while the library's address is empty. Nothing is saved yet: the switch
- * only shows the state, so a tester can't sign up before the library is open.
- */
-function IndieTesterSwitch() {
-  const open = indieTestersOpen(LIBRARY_REPO)
-  return (
-    <div className="indie-tester">
-      <h3>Indie tester</h3>
-      <p className="muted">
-        Play new open-source games before they are listed, and say what you found. You need a GitHub account older than 90 days.
-        Leaving is one press.
-      </p>
-      <label className="indie-tester-switch">
-        <input type="checkbox" role="switch" checked={false} disabled={!open} onChange={() => undefined} aria-describedby="indie-tester-note" />{' '}
-        Become an indie tester
-      </label>
-      <p className="muted" id="indie-tester-note">{open ? 'Off.' : 'Not open yet: the library is not set up, so this stays off.'}</p>
-    </div>
-  )
 }
 
 export function LibraryPage({ driveId, share, onClose }: { driveId: string; share: ShareState; onClose: () => void }) {
@@ -92,7 +69,6 @@ export function LibraryPage({ driveId, share, onClose }: { driveId: string; shar
       <h2 id="library-title">Shared saves library</h2>
       <p className="muted">This page goes online only when you open it or press Refresh. Nothing is sent from this app.</p>
       <p className="muted">{VIRUS_NOTICE}</p>
-      <IndieTesterSwitch />
       <p className="share-buttons">
         <button className="outline" onClick={() => void refresh()} disabled={state.kind === 'loading'}>
           {state.kind === 'loading' ? 'Looking…' : 'Refresh'}
@@ -141,6 +117,8 @@ export function LibraryPage({ driveId, share, onClose }: { driveId: string; shar
       )}
 
       {message && <p className="callout">{message}</p>}
+
+      {INDIE_OPEN && <IndieGamesList driveId={driveId} />}
 
       <h3>My submissions</h3>
       <p className="muted">What this computer sent, kept here only. Each status is looked up when this page opens.</p>
