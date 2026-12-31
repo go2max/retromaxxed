@@ -1,0 +1,70 @@
+/**
+ * "Play together" (issue #128): the tool that joins the two-card readiness check to the window. Read only.
+ * The window sends ids and choices (a game's system folder and name), never paths; it never receives a computer path.
+ */
+import { listDrives } from '../../core/drives'
+import { readinessChecks, readinessSummary } from '../../core/play-together'
+import { listGamesOnCard, choiceRefusal, readSide, type GameChoice } from '../../core/play-together-card'
+import { parseReportedGames } from '../../core/play-together-games'
+import { ROUTES } from '../../core/play-together-steps'
+import gamesJson from '../../../data/play-together.json'
+import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
+import type { Drive } from '../../core/types'
+
+const NOT_A_CARD = 'Pick a second card that is in the computer, and not the same one.'
+
+/** The other card, found again in the list now. Its id must match one card in the list, and not this card. */
+async function otherCard(context: ToolContext, args: unknown): Promise<{ ok: true; drive: Drive } | { ok: false; message: string }> {
+  const id = typeof args === 'object' && args !== null && 'otherId' in args ? (args as { otherId: unknown }).otherId : undefined
+  if (typeof id !== 'string' || id === '' || id.length > 200 || id === context.drive.id) return { ok: false, message: NOT_A_CARD }
+  const found = (await listDrives()).filter((d) => d.id === id)
+  if (found.length !== 1) return { ok: false, message: NOT_A_CARD }
+  return { ok: true, drive: found[0]! }
+}
+
+function choiceOf(args: unknown): GameChoice | string {
+  const a = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
+  if (typeof a.system !== 'string' || typeof a.file !== 'string') return 'Pick a game first.'
+  const choice = { system: a.system, file: a.file }
+  return choiceRefusal(choice) ?? choice
+}
+
+const cards: ToolAction = async (context) => {
+  const drives = await listDrives()
+  return drives
+    .filter((d) => d.id !== context.drive.id && d.removable === true)
+    .map((d) => ({ id: d.id, label: `${d.name}${d.size ? ` · ${Math.round(d.size / 1e9)} GB` : ''}` }))
+}
+
+const games: ToolAction = async (context) => {
+  const list = await listGamesOnCard(context.drive, context.signal)
+  if (!list.ok) return { status: 'failed', message: list.message, games: [], truncated: false }
+  return {
+    status: list.games.length === 0 ? 'none' : 'ok',
+    message: list.games.length === 0 ? 'No games were found on this card.' : '',
+    games: list.games,
+    truncated: list.truncated
+  }
+}
+
+const readiness: ToolAction = async (context, args) => {
+  const choice = choiceOf(args)
+  if (typeof choice === 'string') return { status: 'refused', message: choice }
+  const other = await otherCard(context, args)
+  if (!other.ok) return { status: 'refused', message: other.message }
+  const host = await readSide(context.drive, choice, context.signal)
+  const guest = await readSide(other.drive, choice, context.signal)
+  const checks = readinessChecks(host, guest)
+  return {
+    status: 'ok',
+    checks,
+    summary: readinessSummary(checks),
+    routes: ROUTES,
+    reported: parseReportedGames(gamesJson)
+  }
+}
+
+export const tool: MainTool = {
+  id: 'play-together',
+  actions: { cards, games, readiness }
+}
