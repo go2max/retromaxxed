@@ -163,7 +163,7 @@ function PartyScreen({ run }: ToolScreenProps) {
         </p>
       </section>
 
-      <section className="party-block" aria-label="Second card">
+      <section className="party-block" aria-label="Pick the second card">
         <h3>1. Choose the second card</h3>
         <p className="muted small">Both cards must be in this computer. This card is the first one.</p>
         {cards === null ? (
@@ -187,7 +187,7 @@ function PartyScreen({ run }: ToolScreenProps) {
         )}
       </section>
 
-      <section className="party-block" aria-label="Game">
+      <section className="party-block" aria-label="Choose the game">
         <h3>2. Choose the game</h3>
         <p className="muted small">The same game file must be on both cards. The list comes from this card.</p>
         <button type="button" className="outline" disabled={busy} onClick={() => void loadGames()}>
@@ -211,7 +211,7 @@ function PartyScreen({ run }: ToolScreenProps) {
       </section>
 
       <section className="party-block" aria-label="Check">
-        <h3>3. Check the two</h3>
+        <h3>3. Check</h3>
         <button type="button" disabled={busy || other === '' || game === ''} onClick={() => void check()}>
           Check the two cards
         </button>

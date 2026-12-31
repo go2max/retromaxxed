@@ -2,11 +2,20 @@
  * "Play together" (issue #128): the tool that joins the two-card readiness check to the window. Read only.
  * The window sends ids and choices (a game's system folder and name), never paths; it never receives a computer path.
  */
+import { app } from 'electron'
 import { listDrives } from '../../core/drives'
+import { checkDrive } from '../../core/safety'
+import { testCardDrives } from '../test-card'
 import { readinessChecks, readinessSummary } from '../../core/play-together'
 import { listGamesOnCard, choiceRefusal, readSide, type GameChoice } from '../../core/play-together-card'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
+
+/** The cards the window lists: the computer's drives that are safe to use as cards, plus a made test card (test only). */
+async function allCards(): Promise<Drive[]> {
+  const listed = await listDrives(process.platform)
+  return [...listed, ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)].filter((d) => checkDrive(d).ok)
+}
 
 const NOT_A_CARD = 'Pick a second card that is in the computer, and not the same one.'
 
@@ -14,7 +23,7 @@ const NOT_A_CARD = 'Pick a second card that is in the computer, and not the same
 async function otherCard(context: ToolContext, args: unknown): Promise<{ ok: true; drive: Drive } | { ok: false; message: string }> {
   const id = typeof args === 'object' && args !== null && 'otherId' in args ? (args as { otherId: unknown }).otherId : undefined
   if (typeof id !== 'string' || id === '' || id.length > 200 || id === context.drive.id) return { ok: false, message: NOT_A_CARD }
-  const found = (await listDrives()).filter((d) => d.id === id)
+  const found = (await allCards()).filter((d) => d.id === id)
   if (found.length !== 1) return { ok: false, message: NOT_A_CARD }
   return { ok: true, drive: found[0]! }
 }
@@ -27,7 +36,7 @@ function choiceOf(args: unknown): GameChoice | string {
 }
 
 const cards: ToolAction = async (context) => {
-  const drives = await listDrives()
+  const drives = await allCards()
   return drives
     .filter((d) => d.id !== context.drive.id && d.removable === true)
     .map((d) => ({ id: d.id, label: `${d.name}${d.size ? ` · ${Math.round(d.size / 1e9)} GB` : ''}` }))
