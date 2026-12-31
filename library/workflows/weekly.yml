@@ -1,0 +1,46 @@
+# Copy to .github/workflows/weekly.yml in the library repository. Once a week: every listed save's file is checked
+# against its SHA-256, and every game's source is looked for. Nothing is deleted. A source missing for two weeks
+# in a row is "source-gone" in index.json (state/sources.json keeps the dates); when it returns, the state goes back.
+name: Library weekly check
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: library-robot
+  queue: max
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  weekly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Check every file and source (no key here)
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: node robot/check-share.mjs weekly
+      - name: Save the weekly result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git add --all -- state index.json files
+          if git diff --cached --quiet; then
+            echo "Nothing to save."
+            exit 0
+          fi
+          git -c user.name="library-robot" -c user.email="library-robot@users.noreply.github.com" commit -m "Library robot: weekly check"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "HEAD:${GITHUB_REF_NAME}"
