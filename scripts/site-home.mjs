@@ -1,0 +1,128 @@
+/*
+ * The site's front page, and the facts every page shares: the site's address and the words search engines show.
+ * Used by scripts/build-guide.mjs. Every claim here must also be true of the README.
+ */
+export const SITE_URL = 'https://retromaxxed.com/'
+const REPO = 'https://github.com/go2max/retromaxxed'
+export const HOME_DESCRIPTION =
+  'A free, open-source app for Mac, Windows and Linux that backs up saves, tidies games and sets up SD cards for R36S-type retro handhelds.'
+
+/** Titles for search results, for pages people look for by their problem. The page's own heading stays as it is. */
+export const SEARCH_TITLES = {
+  'black-screen': 'R36S black screen: find the cause',
+  'saves-gone': 'R36S saves gone: what to do first',
+  'what-handheld': 'Which R36S or clone do I have?',
+  'copy-old-card': 'How to back up an R36S SD card',
+  'games-menu': 'R36S games go back to the menu',
+  'new-system-card': 'Set up a new R36S system card'
+}
+
+/** A page's address on the site. The guide's own start page is guide.html, because index.html is the front page. */
+export function fileOf(slug) {
+  return slug === 'index' ? 'guide.html' : `${slug}.html`
+}
+
+/** The form that opens when a guide page didn't help. It names the page, so nobody has to type it. */
+export function feedbackUrl(slug) {
+  return `${REPO}/issues/new?template=guide-feedback.yml&page=${encodeURIComponent(slug)}`
+}
+
+/** The lines in <head> that search engines and link previews read. All values are already escaped. */
+export function headTags(title, description, address) {
+  return `<title>${title}</title>
+<meta name="description" content="${description}">
+<link rel="canonical" href="${address}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RetroMaxxed">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${description}">
+<meta property="og:url" content="${address}">
+<meta property="og:image" content="${SITE_URL}app-light.png">
+<link rel="stylesheet" href="style.css">`
+}
+
+export function homeHtml() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+${headTags('RetroMaxxed: look after your R36S SD card', HOME_DESCRIPTION, SITE_URL)}
+</head>
+<body class="front">
+<a class="skip" href="#main">Skip to the page</a>
+<header>
+<a class="home" href="index.html">RetroMaxxed</a>
+<nav class="top" aria-label="Site"><a href="guide.html">Guide</a><a href="${REPO}">GitHub</a></nav>
+</header>
+<main id="main">
+<section class="hero">
+<div>
+<h1>Look after your handheld's SD card</h1>
+<p class="lead">RetroMaxxed is a free app for the R36S and handhelds like it. Plug in the card to back up your saves, tidy your games and move to a newer system. You never need the command line.</p>
+<p class="actions"><a class="button" href="${REPO}/releases/latest">Download the app</a> <a href="copy-old-card.html">Copy your card first</a></p>
+<p class="small">For Mac, Windows and Linux. On a Mac, the first start needs <a href="first-start-mac.html">one extra step</a>.</p>
+</div>
+<picture>
+<source srcset="app-dark.png" media="(prefers-color-scheme: dark)">
+<img src="app-light.png" width="640" height="512" alt="The app with a sample card open. It says: Set up for an RK3326 or PX30 handheld.">
+</picture>
+</section>
+<section>
+<h2>Something wrong?</h2>
+<ul class="problems">
+<li><a href="black-screen.html">The screen is black</a></li>
+<li><a href="saves-gone.html">My saves are gone</a></li>
+<li><a href="games-menu.html">Games start, then go back to the menu</a></li>
+<li><a href="what-handheld.html">I don't know which handheld I have</a></li>
+<li><a href="never-format.html">My computer asks me to format the card</a></li>
+</ul>
+</section>
+<section>
+<h2>What it does</h2>
+<dl>
+<dt>Keeps your saves safe</dt>
+<dd>It copies your saves to your computer and keeps older versions, so you can put one back.</dd>
+<dt>Asks before it changes a card</dt>
+<dd>You see what will change first. Tidying sets extra copies aside instead of deleting them.</dd>
+<dt>Sets up new cards</dt>
+<dd>It takes your games and saves from the old card to new ones, one step at a time.</dd>
+<dt>Keeps things on your computer</dt>
+<dd>You don't need an account, and your saves aren't sent anywhere.</dd>
+</dl>
+</section>
+<section>
+<h2>Will it work with mine?</h2>
+<p>It's built and tested on a Tekko, an R36S clone with the RK3326 chip. Other RK3326 handhelds, such as the R36S and R36H, should work but haven't been tried yet. The app checks your card and tells you what it found.</p>
+<p>This is an early version. Copy your card before you let any tool change it. RetroMaxxed doesn't include games or BIOS files, or link to them.</p>
+</section>
+</main>
+<footer>
+<p>Free and open source. <a href="${REPO}">See the code</a>, <a href="${REPO}/issues/new/choose">report a problem</a> or <a href="https://ko-fi.com/go2damax">support it on Ko-fi</a>.</p>
+</footer>
+</body>
+</html>
+`
+}
+
+/** Added to the guide's own style sheet. */
+export const HOME_STYLE = `
+nav.top { display: flex; gap: 1.25rem; }
+.feedback { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.front header, .front main, .front footer { max-width: 68rem; }
+.front main { margin: 0 auto; padding: 0 1.25rem 3rem; }
+.front section { max-width: 42rem; }
+.front .hero { max-width: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 3rem; align-items: center; padding: 3.5rem 0 1.5rem; }
+.front h1 { font-size: clamp(2rem, 4.5vw, 3rem); line-height: 1.1; text-wrap: balance; }
+.lead { font-size: 1.15rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; margin-top: 1.5rem; }
+.button { background: var(--accent); color: var(--bg); padding: .65rem 1.1rem; border-radius: 6px; font-weight: 600; text-decoration: none; }
+.small { color: var(--muted); font-size: .92rem; }
+.hero img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.problems { list-style: none; padding: 0; }
+.problems li { margin: 0; border-bottom: 1px solid var(--line); }
+.problems a { display: block; padding: .7rem 0; }
+dt { font-weight: 600; margin-top: 1.1rem; }
+dd { margin: .15rem 0 0; }
+@media (max-width: 760px) { .front .hero { grid-template-columns: minmax(0, 1fr); gap: 2rem; padding-top: 2rem; } }
+`

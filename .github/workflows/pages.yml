@@ -9,7 +9,10 @@ on:
     branches: [main]
     paths:
       - 'docs/guide/**'
+      - 'data/help/**'
+      - 'docs/images/site-*.png'
       - 'scripts/build-guide.mjs'
+      - 'scripts/site-home.mjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 

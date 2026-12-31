@@ -60,5 +60,6 @@ export function parsePage(source: string): ParsedPage
 export function collectProblems(pages: GuidePage[]): Problem[]
 export function searchPages(entries: SearchEntry[], query: string): SearchHit[]
 export function pageHtml(page: GuidePage & { slug: string }, pages: { slug: string; title: string }[]): string
+export function describe(parsed: ParsedPage): string
 export function searchScript(): string
 export function buildSite(outDir: string, guideDir?: string): number

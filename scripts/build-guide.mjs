@@ -9,12 +9,14 @@
  * The same functions are used by test/guide-links.test.ts, so a page that the site cannot build is a failing check.
  * Only the small Markdown subset below is allowed. Anything else is reported with its file and line.
  */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readHelpFiles } from '../src/core/help.ts'
+import { feedbackUrl, fileOf, headTags, HOME_STYLE, homeHtml, SEARCH_TITLES, SITE_URL } from './site-home.mjs'
 
 export const GUIDE_DIR = fileURLToPath(new URL('../docs/guide/', import.meta.url))
+const IMAGES_DIR = fileURLToPath(new URL('../docs/images/', import.meta.url))
 export const HELP_DIR = fileURLToPath(new URL('../data/help/', import.meta.url))
 export const CHECKED_TEXT = "Checked against the app's code on "
 export const NOT_TESTED_TEXT = 'Not tried on a real handheld yet.'
@@ -41,6 +43,12 @@ function escapeHtml(text) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+/** A link between guide pages names the Markdown file; on the site it must name the built page. */
+function siteHref(href) {
+  const own = /^([a-z0-9-]+)\.md(#.*)?$/.exec(href)
+  return own ? fileOf(own[1]) + (own[2] ?? '') : href
+}
+
 /** Inline Markdown: `code`, **bold**, *italic* and [text](address). Everything else is plain text. */
 export function inline(text) {
   const codes = []
@@ -49,7 +57,7 @@ export function inline(text) {
     return `\u0000${codes.length - 1}\u0000`
   })
   s = escapeHtml(s)
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => `<a href="${href.replace(/"/g, '%22')}">${label}</a>`)
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => `<a href="${siteHref(href).replace(/"/g, '%22')}">${label}</a>`)
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>')
   return s.replace(/\u0000(\d+)\u0000/g, (_, n) => codes[Number(n)])
@@ -344,9 +352,17 @@ function nav(current, pages) {
   const items = NAV_ORDER.filter((slug) => pages.some((p) => p.slug === slug)).map((slug) => {
     const page = pages.find((p) => p.slug === slug)
     const here = slug === current ? ' aria-current="page"' : ''
-    return `<li><a href="${slug}.html"${here}>${escapeHtml(page.title)}</a></li>`
+    return `<li><a href="${fileOf(slug)}"${here}>${escapeHtml(page.title)}</a></li>`
   })
   return `<nav class="menu" aria-label="Guide pages"><ol>${items.join('')}</ol></nav>`
+}
+
+/** The page's first paragraph as plain words, cut at a word: what a search engine shows under the title. */
+export function describe(parsed) {
+  const first = parsed.blocks.find((b) => b.type === 'p' && !b.html.includes(CHECKED_TEXT))
+  if (!first) return 'A plain guide for owners of R36S, R36H and Tekko handhelds.'
+  const text = first.html.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+  return text.length <= 155 ? text : `${text.slice(0, 154).replace(/\s+\S*$/, '')}…`
 }
 
 export function pageHtml(page, pages) {
@@ -358,20 +374,18 @@ export function pageHtml(page, pages) {
       return `<${b.kind}>${b.items.map((i) => `<li>${i}</li>`).join('')}</${b.kind}>`
     })
     .join('\n')
-  const title = escapeHtml(parsed.title)
+  const title = escapeHtml(SEARCH_TITLES[page.slug] ?? parsed.title)
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · RetroMaxxed guide</title>
-<meta name="description" content="A plain guide for owners of R36S, R36H and Tekko handhelds.">
-<link rel="stylesheet" href="style.css">
+${headTags(`${title} · RetroMaxxed guide`, escapeHtml(describe(parsed)), SITE_URL + fileOf(page.slug))}
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
 <header>
-<a class="home" href="index.html">RetroMaxxed guide</a>
+<a class="home" href="index.html">RetroMaxxed</a>
 <form class="search" role="search" hidden>
 <label>Search the guide <input type="search" name="q" autocomplete="off"></label>
 <ul></ul>
@@ -381,10 +395,11 @@ export function pageHtml(page, pages) {
 ${nav(page.slug, pages)}
 <main id="main">
 ${body}
+<p class="feedback">Didn't help, or is something wrong here? <a href="${escapeHtml(feedbackUrl(page.slug))}">Tell us what's missing</a>. You need a free GitHub account.</p>
 </main>
 </div>
 <footer>
-<p>Written in plain words for owners. If a page is wrong, <a href="https://github.com/go2max/retromaxxed/issues/new?template=device-report.yml">tell us</a>.</p>
+<p>Written in plain words for owners. <a href="https://github.com/go2max/retromaxxed/releases/latest">Download the app</a></p>
 </footer>
 <script src="search.js" defer></script>
 </body>
@@ -430,15 +445,22 @@ export function buildSite(outDir, guideDir = GUIDE_DIR) {
     throw new Error(`The guide has ${problems.length} problem(s):\n${text}`)
   }
   mkdirSync(outDir, { recursive: true })
-  for (const p of pages) writeFileSync(resolve(outDir, `${p.slug}.html`), pageHtml(p, pages))
-  writeFileSync(resolve(outDir, 'style.css'), STYLE.trimStart())
+  for (const p of pages) writeFileSync(resolve(outDir, fileOf(p.slug)), pageHtml(p, pages))
+  writeFileSync(resolve(outDir, 'index.html'), homeHtml())
+  copyFileSync(resolve(IMAGES_DIR, 'site-light.png'), resolve(outDir, 'app-light.png'))
+  copyFileSync(resolve(IMAGES_DIR, 'site-dark.png'), resolve(outDir, 'app-dark.png'))
+  const addresses = [SITE_URL, ...pages.map((p) => SITE_URL + fileOf(p.slug))]
+  const urls = addresses.map((a) => `<url><loc>${a}</loc></url>`).join('\n')
+  writeFileSync(resolve(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`)
+  writeFileSync(resolve(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}sitemap.xml\n`)
+  writeFileSync(resolve(outDir, 'style.css'), STYLE.trimStart() + HOME_STYLE)
   writeFileSync(resolve(outDir, 'search.js'), searchScript())
   const index = pages.map((p) => {
     const parsed = parsePage(p.source)
     const text = parsed.blocks
       .map((b) => (b.type === 'list' ? b.items.map((i) => plain(i.replace(/<[^>]+>/g, ''))).join(' ') : plain(b.html.replace(/<[^>]+>/g, ''))))
       .join(' ')
-    return { slug: p.slug, title: p.title, headings: parsed.headings.map((h) => h.text), text }
+    return { slug: fileOf(p.slug).replace(/\.html$/, ''), title: p.title, headings: parsed.headings.map((h) => h.text), text }
   })
   writeFileSync(resolve(outDir, 'search-index.json'), JSON.stringify(index))
   writeFileSync(resolve(outDir, '.nojekyll'), '')
