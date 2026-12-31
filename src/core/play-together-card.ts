@@ -6,8 +6,9 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, readdir } from 'node:fs/promises'
-import { cardFor, readWifiCheck } from './handheld'
-import type { GameReading, SideReading, WifiReading } from './play-together'
+import { cardFor, FOLDER, readFileSafely, readWifiCheck } from './handheld'
+import { EMULATORS_FILE, MAX_EMULATORS_BYTES, parseEmulators } from './emulator-file'
+import type { CoreReading, GameReading, SideReading, WifiReading } from './play-together'
 import type { Drive } from './types'
 
 export const LIST_CAP = 10_000
@@ -116,9 +117,24 @@ async function wifiOf(drive: Drive): Promise<WifiReading> {
   return { kind: 'known', state: view.state }
 }
 
+/** The emulator list the handheld wrote on this card. Missing when it has not written one; unreadable for anything odd. */
+async function emulatorsOf(drive: Drive): Promise<CoreReading> {
+  const card = await cardFor(drive)
+  if (!card.ok) return { kind: 'unreadable' }
+  try {
+    const file = await readFileSafely(`${card.root}/${FOLDER}/${EMULATORS_FILE}`, MAX_EMULATORS_BYTES)
+    if (file.kind === 'missing') return { kind: 'missing' }
+    if (file.kind !== 'file') return { kind: 'unreadable' }
+    const read = parseEmulators(file.text)
+    return read.kind === 'file' ? { kind: 'file', entries: read.entries } : { kind: 'unreadable' }
+  } catch {
+    return { kind: 'unreadable' }
+  }
+}
+
 /** Everything the checks need from one card, for the chosen game. */
 export async function readSide(drive: Drive, choice: GameChoice, signal: AbortSignal): Promise<SideReading> {
   const game = await hashGame(drive, choice, signal)
   const folder = (await systemFolderHere(drive, choice.system)) ? { kind: 'known' as const, folder: choice.system } : { kind: 'unknown' as const }
-  return { game, core: { kind: 'unknown' }, system: folder, wifi: await wifiOf(drive) }
+  return { game, core: await emulatorsOf(drive), system: folder, wifi: await wifiOf(drive) }
 }

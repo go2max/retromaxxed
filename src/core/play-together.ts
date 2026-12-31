@@ -9,6 +9,7 @@
  *
  * Nothing here copies a game between handhelds. The page only says what is the same.
  */
+import type { EmulatorEntry } from './emulator-file'
 import type { HandheldWifi } from './wifi-check'
 
 export type Answer = 'yes' | 'no' | 'cant-tell'
@@ -19,8 +20,8 @@ export type GameReading =
   | { kind: 'missing' }
   | { kind: 'unreadable' }
 
-/** The emulator core and its version. The cards do not hold this yet, so it is usually `unknown`. */
-export type CoreReading = { kind: 'known'; name: string; version: string } | { kind: 'unknown' }
+/** The emulator list one card holds (state/emulators.txt): `missing` when the handheld has not written one yet. */
+export type CoreReading = { kind: 'file'; entries: EmulatorEntry[] } | { kind: 'missing' } | { kind: 'unreadable' }
 
 /** The system folder the chosen game sits in (for example "gba"), or null when the app cannot say. */
 export type SystemReading = { kind: 'known'; folder: string } | { kind: 'unknown' }
@@ -76,25 +77,65 @@ export function compareGame(host: GameReading, guest: GameReading): Check {
   }
 }
 
+function byName(entries: EmulatorEntry[]): Map<string, EmulatorEntry> {
+  return new Map(entries.map((e) => [e.name, e]))
+}
+
+/** "retroarch 1.19.0", or just the name when the program did not say its version. */
+function labelOf(entry: EmulatorEntry): string {
+  return entry.version ? `${entry.name} ${entry.version}` : entry.name
+}
+
+/**
+ * RetroArch and the netplay cores, by checksum. Same: both found and the same SHA-256. Different: both found, not the same,
+ * or found on one handheld only; the names say which one. Missing: a card with no list yet. Unreadable: never yes or no.
+ */
 export function compareCore(host: CoreReading, guest: CoreReading): Check {
   const base = { id: 'core' as const, question: CORE_Q }
-  if (host.kind === 'unknown' || guest.kind === 'unknown') {
+  if (host.kind === 'unreadable' || guest.kind === 'unreadable') {
+    return { ...base, answer: 'cant-tell', found: "Couldn't read the emulator list on one card.", todo: 'Start the handheld once with this card, then check again.' }
+  }
+  if (host.kind === 'missing' || guest.kind === 'missing') {
+    const where = host.kind === 'missing' && guest.kind === 'missing' ? 'Neither card has' : host.kind === 'missing' ? 'This card has' : 'The other card has'
     return {
       ...base,
       answer: 'cant-tell',
-      found: "This page can't read the emulator and its version yet.",
-      todo: 'On each handheld, look up the emulator and its version yourself. They must match exactly.'
+      found: `${where} no emulator list yet.`,
+      todo: 'Start the handheld once with this card, so it writes its emulator list. Then check again.'
     }
   }
-  if (host.name === guest.name && host.version === guest.version) {
-    return { ...base, answer: 'yes', found: `Both use ${host.name} ${host.version}.`, todo: '' }
+  const h = byName(host.entries)
+  const g = byName(guest.entries)
+  const names = [...new Set([...h.keys(), ...g.keys()])].sort()
+  const same: string[] = []
+  const different: string[] = []
+  const unknown: string[] = []
+  for (const name of names) {
+    const a = h.get(name)
+    const b = g.get(name)
+    if (a?.state === 'unreadable' || b?.state === 'unreadable') unknown.push(name)
+    else if (a?.state === 'found' && b?.state === 'found') {
+      if (a.sha256 === b.sha256) same.push(labelOf(a))
+      else different.push(`${name}: this card ${labelOf(a)}, the other ${labelOf(b)} (different file)`)
+    } else if (a?.state === 'found' || b?.state === 'found') {
+      different.push(`${name}: only on ${a?.state === 'found' ? 'this card' : 'the other card'}`)
+    }
   }
-  return {
-    ...base,
-    answer: 'no',
-    found: `One uses ${host.name} ${host.version}, the other ${guest.name} ${guest.version}.`,
-    todo: 'Install the same emulator and version on both handhelds.'
+  if (different.length > 0) {
+    return {
+      ...base,
+      answer: 'no',
+      found: `Different: ${different.join('; ')}.`,
+      todo: 'Update both handhelds so they have the same version and the same core files.'
+    }
   }
+  if (unknown.length > 0) {
+    return { ...base, answer: 'cant-tell', found: `Couldn't read ${unknown.join(', ')} on one card.`, todo: 'Start the handheld once with this card, then check again.' }
+  }
+  if (same.length === 0) {
+    return { ...base, answer: 'cant-tell', found: 'No RetroArch or netplay core was found on either card.', todo: 'Check that RetroArch and its cores are installed on both handhelds.' }
+  }
+  return { ...base, answer: 'yes', found: `The same on both: ${same.join(', ')}.`, todo: '' }
 }
 
 const WIFI_OK: HandheldWifi[] = ['built-in', 'adapter']

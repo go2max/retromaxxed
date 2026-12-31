@@ -146,8 +146,39 @@ describe('one side of the check', () => {
     put(a, 'gba/G.gba', 'g')
     const side = await readSide(cardAt(a, '/dev/a'), { system: 'gba', file: 'G.gba' }, NEVER)
     expect(side.wifi).toEqual({ kind: 'unknown' })
-    expect(side.core).toEqual({ kind: 'unknown' })
+    expect(side.core).toEqual({ kind: 'missing' })
     expect(side.system).toEqual({ kind: 'known', folder: 'gba' })
     expect(side.game.kind).toBe('hash')
+  })
+})
+
+describe('the emulator list on a card', () => {
+  const sum = 'c'.repeat(64)
+  const list = `format=1\ntime=2026-12-30T10:00:00Z\nretroarch program found 9 ${sum} RetroArch 1.19.0\ngpsp core found 4 ${sum} -\nmgba core missing 0 - -\n`
+  function withList(text: string | null | Buffer): Drive {
+    const a = join(dir, 'e')
+    put(a, 'gba/G.gba', 'g')
+    if (text !== null) put(a, 'rk3326-studio/state/emulators.txt', text)
+    return cardAt(a, '/dev/e')
+  }
+  it('a written list is read: program and cores, with the version the program said', async () => {
+    const side = await readSide(withList(list), { system: 'gba', file: 'G.gba' }, NEVER)
+    expect(side.core.kind).toBe('file')
+    if (side.core.kind === 'file') {
+      expect(side.core.entries.map((e) => [e.name, e.state, e.version])).toEqual([
+        ['retroarch', 'found', 'RetroArch 1.19.0'],
+        ['gpsp', 'found', null],
+        ['mgba', 'missing', null]
+      ])
+    }
+  })
+  it('no list yet is "missing", never a guessed answer', async () => {
+    expect((await readSide(withList(null), { system: 'gba', file: 'G.gba' }, NEVER)).core).toEqual({ kind: 'missing' })
+  })
+  it('a damaged list is "unreadable"', async () => {
+    expect((await readSide(withList('format=2\n'), { system: 'gba', file: 'G.gba' }, NEVER)).core).toEqual({ kind: 'unreadable' })
+  })
+  it('a list that is too big is "unreadable"', async () => {
+    expect((await readSide(withList('x'.repeat(9000)), { system: 'gba', file: 'G.gba' }, NEVER)).core).toEqual({ kind: 'unreadable' })
   })
 })
