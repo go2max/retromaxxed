@@ -59,6 +59,8 @@ UINPUT="$FS/dev/uinput"
 INTTOOLS="$FS/opt/inttools"
 GPTK_BIN="$INTTOOLS/gptokeyb"
 KEYS_FILE="$FS/dev/shm/rk3326-studio-keys.gptk"
+# Written by "Let the computer see this screen" (issue #358): an end time. Removed with the app and at a restart (/dev/shm).
+SCREEN_ALLOW_FILE="$FS/dev/shm/rk3326-studio-screen-allow"
 UI_IN="$TTY1"
 [ -e "$UI_IN" ] || UI_IN=/dev/null
 UI_OUT="$TTY1"
@@ -616,6 +618,7 @@ remove_all() {
   rm -rf -- "$STATE" 2>/dev/null
   as_root rm -rf -- "$VARLIB" 2>/dev/null
   rm -f -- "$FS/dev/shm/rk3326-studio/current" 2>/dev/null
+  rm -f -- "$SCREEN_ALLOW_FILE" "$SCREEN_ALLOW_FILE.tmp" 2>/dev/null
   rmdir -- "$CARD/backgrounds" 2>/dev/null
   rmdir -- "$CARD" 2>/dev/null
   say "RetroMaxxed removed."

@@ -262,6 +262,7 @@ main {
 .tab[aria-selected='true'] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
 .panel { display: grid; gap: 2rem; padding-top: 1.5rem; min-width: 0; }
 .panel:focus-visible { outline-offset: 4px; }
+.panel[hidden] { display: none; }
 
 .section { display: grid; gap: 0.5rem; }
 .section h2, .section h3 { margin-bottom: 0.25rem; }

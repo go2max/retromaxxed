@@ -275,6 +275,10 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/47-computer-internet.sh` | … B also stops it. Not tried on a real handheld yet. |
 | `handheld/screens/47-computer-internet.sh` | Check again |
 | `handheld/screens/47-computer-internet.sh` | Stop |
+| `handheld/screens/48-let-computer-see.sh` | Let the computer see this screen for 10 minutes? It can then take pictures of it. Everything on the screen is visible to it, including typed text and Wi-Fi passwords. Nothing is recorded here. Stop, or a restart, takes it back. |
+| `handheld/screens/48-let-computer-see.sh` | The computer could not be allowed to see the screen. Nothing was changed. |
+| `handheld/screens/48-let-computer-see.sh` | The computer can see this screen until … and no later. Stop takes it back now. B also stops it. |
+| `handheld/screens/48-let-computer-see.sh` | The computer can no longer see this screen. |
 | `handheld/app.sh` | A newer RetroMaxxed is on the card (…). Update the start-up parts now? |
 | `handheld/app.sh` | Updated. The new version takes effect at the next start. |
 | `handheld/app.sh` | The update did not finish. … Try again from the menu. |
