@@ -5,7 +5,7 @@ import { Transform } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The card can be pulled (every file call on its folder fails) and a written copy can come out with one wrong byte.
-const harness = vi.hoisted(() => ({ root: '', after: Infinity, calls: 0, flip: '' }))
+const harness = vi.hoisted(() => ({ root: '', after: Infinity, calls: 0, flip: '', halfFail: '', halfTemp: '' }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
@@ -31,7 +31,20 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     copyFile: guard(real.copyFile),
     unlink: guard(real.unlink),
     rm: guard(real.rm),
-    open: guard(real.open)
+    open: (async (...args: Parameters<typeof real.open>) => {
+      const handle = await guard(real.open)(...args)
+      const name = typeof args[0] === 'string' ? args[0].replaceAll('\\', '/') : ''
+      // The way back writes a temporary file next to the name. One write of it breaks off halfway (with a device error).
+      if (harness.halfTemp !== '' && new RegExp(`/\\.${harness.halfTemp.replace('.', '\\.')}\\.[0-9a-f]+\\.tmp$`).test(name)) {
+        harness.halfTemp = ''
+        const write = handle.write.bind(handle)
+        handle.write = (async (buf: Buffer, off: number, len: number) => {
+          await write(buf, off, Math.floor(len / 2))
+          throw Object.assign(new Error('EIO: write broke off halfway'), { code: 'EIO' })
+        }) as typeof handle.write
+      }
+      return handle
+    }) as typeof real.open
   }
 })
 
@@ -43,6 +56,25 @@ vi.mock('node:fs', async (importOriginal) => {
       const out = real.createWriteStream(path, options as never)
       // Windows has both kinds of slashes in one path.
       const slashes = (p: string): string => p.replaceAll('\\', '/')
+      if (harness.halfFail !== '' && slashes(path).endsWith(slashes(harness.halfFail))) {
+        // The copy breaks off after half of the first chunk: the half file is left on disk, as a pulled card would leave it.
+        harness.halfFail = ''
+        let first = true
+        const broke = new Transform({
+          transform(chunk: Buffer, _enc, cb) {
+            if (first) {
+              first = false
+              this.push(chunk.subarray(0, Math.floor(chunk.length / 2)))
+              cb(new Error('EIO: write broke off halfway'))
+              return
+            }
+            cb(null, chunk)
+          }
+        })
+        out.on('open', () => broke.emit('open'))
+        broke.pipe(out)
+        return broke as unknown as ReturnType<typeof real.createWriteStream>
+      }
       if (harness.flip === '' || !slashes(path).endsWith(slashes(harness.flip))) return out
       // One wrong byte in the first chunk written to the computer's copy.
       harness.flip = ''
@@ -365,6 +397,45 @@ describe('let games rest: resting and bring back', () => {
     expect(bad.reason).toContain('checksum')
     await expect(lstat(join(card, 'gba', 'Mario.gba'))).rejects.toThrow()
     void recordName
+  })
+
+  it('a copy that breaks off halfway leaves no half file on the computer, and the next try works', async () => {
+    const cardSize = (await lstat(join(card, 'gba', 'Mario.gba'))).size
+    const scanned = await act('scan')
+    const mario = scanned.games.find((g: { name: string }) => g.name === 'Mario.gba').id
+    harness.halfFail = join(computer, 'gba', 'Mario.gba')
+    const broke = await act('rest', { planId: scanned.planId, ids: [mario] })
+    expect(broke.status).toBe('failed')
+    await expect(lstat(join(computer, 'gba', 'Mario.gba'))).rejects.toThrow()
+    expect((await lstat(join(card, 'gba', 'Mario.gba'))).size).toBeGreaterThan(0)
+    const again = await act('scan')
+    const done = await act('rest', { planId: again.planId, ids: [again.games.find((g: { name: string }) => g.name === 'Mario.gba').id] })
+    expect(done.status).toBe('done')
+    expect((await lstat(join(computer, 'gba', 'Mario.gba'))).size).toBe(cardSize)
+  })
+
+  it('a bring back that breaks off halfway leaves no half file on the card, and the next try works', async () => {
+    const scanned = await act('scan')
+    await act('rest', { planId: scanned.planId, ids: [scanned.games.find((g: { name: string }) => g.name === 'Mario.gba').id] })
+    const look = await act('resting')
+    harness.halfTemp = 'Mario.gba'
+    const broke = await act('back', { planId: look.planId, ids: [0] })
+    expect(broke.status).not.toBe('done')
+    expect((await readdir(join(card, 'gba'))).filter((n) => n.endsWith('.tmp'))).toEqual([])
+    await expect(lstat(join(card, 'gba', 'Mario.gba'))).rejects.toThrow()
+    const again = await act('resting')
+    const done = await act('back', { planId: again.planId, ids: [0] })
+    expect(done.status).toBe('done')
+    expect((await lstat(join(card, 'gba', 'Mario.gba'))).size).toBeGreaterThan(0)
+  })
+
+  it('a file already in the computer folder is never written over or removed when a copy fails', async () => {
+    await mkdir(join(computer, 'gba'), { recursive: true })
+    await writeFile(join(computer, 'gba', 'Mario.gba'), 'my own file')
+    const scanned = await act('scan')
+    const refused = await act('rest', { planId: scanned.planId, ids: [scanned.games.find((g: { name: string }) => g.name === 'Mario.gba').id] })
+    expect(refused.status).toBe('failed')
+    expect(await readFile(join(computer, 'gba', 'Mario.gba'), 'utf8')).toBe('my own file')
   })
 
   it('keeps the newer entry already in the list, and says so', async () => {

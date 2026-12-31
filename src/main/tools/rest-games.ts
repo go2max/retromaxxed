@@ -279,7 +279,17 @@ const rest: ToolAction = async (context, args) => {
       const dest = `${restFolder}/${dirId}/${game.name}`
       await mkdir(`${restFolder}/${dirId}`, { recursive: true })
       const sourceSha = await sha256File(`${root}/${game.rel}`, context.signal)
-      await pipeline(createReadStream(`${root}/${game.rel}`, { highWaterMark: 1024 * 1024 }), createWriteStream(dest, { flags: 'wx' }))
+      // The copy is made with 'wx': a file already there is never written over. If this run opened the new file and the
+      // copy then broke off, the half file is removed here. A file this run did not open (EEXIST) is never touched.
+      let opened = false
+      const out = createWriteStream(dest, { flags: 'wx' })
+      out.on('open', () => { opened = true })
+      try {
+        await pipeline(createReadStream(`${root}/${game.rel}`, { highWaterMark: 1024 * 1024 }), out)
+      } catch (copyError) {
+        if (opened) await rm(dest, { force: true }).catch(() => undefined)
+        throw copyError
+      }
       made.push(dest)
       const copySha = await sha256File(dest, context.signal)
       const copyStat = await lstat(dest)
