@@ -13,6 +13,9 @@ import './save-share.css'
  * preview and put-back.
  */
 
+/** Said before a save is sent to the library, here and on the library page. The same words are in library/README.md. */
+export const VIRUS_NOTICE = 'If you send this save to the shared library, its file goes to VirusTotal and to its partners, who check it for viruses, before anything is listed. Nothing is sent by saving it here.'
+
 const COULDNT_CHECK: LibraryCheck = { allowed: false, text: "Couldn't check the library right now, so this can't be sent yet. Try again when you are online." }
 
 const KIND: Record<string, string> = {
@@ -341,6 +344,7 @@ function PreviewPanel({ share, panel }: { share: ShareState; panel: Extract<Pane
         </p>
       ))}
       {panel.check && <p className={panel.check.allowed ? 'muted' : 'callout'}>{panel.check.text}</p>}
+      <p className="muted">{VIRUS_NOTICE}</p>
       <p className="share-buttons">
         {(!panel.check || panel.check.allowed) && (
           <button disabled={share.busy} onClick={() => void share.write()}>

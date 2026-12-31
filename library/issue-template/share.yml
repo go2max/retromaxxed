@@ -58,4 +58,4 @@ body:
     attributes:
       label: Malware check
       options:
-        - label: I agree that a new file is sent to VirusTotal
+        - label: I agree that a new file is sent to VirusTotal and to its partners, who check it for viruses
