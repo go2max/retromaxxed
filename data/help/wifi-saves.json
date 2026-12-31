@@ -178,7 +178,7 @@
     "body": [
       {
         "type": "p",
-        "text": "1. Turn on Let this computer connect once, so this computer is paired with the handheld. Turn the handheld on and join your Wi-Fi."
+        "text": "1. Turn on Let this computer connect once, so this computer is paired with the handheld. Turn the handheld on and join your Wi-Fi. On the handheld, open RetroMaxxed, choose Let the computer see this screen, and say yes. It lasts 10 minutes and a restart takes it back."
       },
       {
         "type": "p",
@@ -186,7 +186,7 @@
       },
       {
         "type": "p",
-        "text": "3. Press Take a picture of the handheld’s screen. The app first checks that the handheld is the one this computer is paired with. Then it reads the screen once. It takes a few seconds."
+        "text": "3. Press Take a picture of the handheld’s screen. The app first checks that the handheld is the one this computer is paired with. Then it reads the screen once. It takes a few seconds. Without the permission on the handheld, the app says what to press."
       },
       {
         "type": "p",
@@ -195,6 +195,43 @@
       {
         "type": "p",
         "text": "Everything visible on the screen is in the picture, including Wi-Fi passwords and any other text that is typed. Take a picture only when you are happy for that to be seen. Not tried on a real handheld yet."
+      }
+    ],
+    "where": "handheld-wifi-saves",
+    "links": [
+      "ssh",
+      "handheld-app-word"
+    ]
+  },
+  {
+    "id": "job-live-view-of-handheld-screen",
+    "kind": "job",
+    "tried": "no",
+    "title": "How do I see the handheld's screen live on the computer?",
+    "also": [
+      "live view",
+      "live screen",
+      "watch the handheld screen",
+      "screen share handheld",
+      "see the screen while I play"
+    ],
+    "short": "Press Start in Live view. A few small pictures a second come over the same connection. Games may run slower while it is on.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Do the picture steps first: pair the handheld, and on the handheld press Let the computer see this screen and say yes. It lasts 10 minutes."
+      },
+      {
+        "type": "p",
+        "text": "2. Open Saves and games over Wi-Fi, choose Screen picture, and go to Live view. Read the note, then press Start."
+      },
+      {
+        "type": "p",
+        "text": "3. Pictures come about five a second at most, and the page shows the real rate. Games may run slower while this is on. Typed text and Wi-Fi password screens are visible too."
+      },
+      {
+        "type": "p",
+        "text": "It stops by itself after 10 minutes, when the connection drops, when the page closes, and when the app quits. Save the picture shown writes the picture on the screen. Nothing is recorded or sent anywhere else. Not tried on a real handheld yet."
       }
     ],
     "where": "handheld-wifi-saves",
