@@ -1,0 +1,141 @@
+// Presses "Add games" through the window, as a person does, on the sample card: a drop on the Games page, "Choose files", Undo.
+// Prints one line per case: "pass" or what is wrong. Exits 1 on any fault.
+// Run from the repo root after `npx electron-vite build`:  xvfb-run -a node scripts/walk/add-games.mjs <fixtures dir>
+// Fixtures are made-up files, made by scripts/walk/make-add-fixtures.sh. Only the file dialog is faked (in the main
+// process). A folder drop hands the drop handler the folder's path. Each run gets its own settings folder.
+import { _electron as electron } from 'playwright-core'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const ROOT = resolve(process.cwd())
+const WORK = mkdtempSync(join(tmpdir(), 'walk-games-'))
+if (!process.argv[2]) { console.log('Usage: node scripts/walk/add-games.mjs <fixtures folder made by scripts/walk/make-add-fixtures.sh>'); process.exit(2) }
+const FIX = resolve(process.argv[2])
+
+const results = []
+const pass = (name) => results.push([name, 'pass'])
+const fault = (name, why) => results.push([name, 'FAULT: ' + why])
+
+function listTree(root, rel = '') {
+  const out = []
+  for (const n of readdirSync(join(root, rel), { withFileTypes: true })) {
+    const r = rel ? rel + '/' + n.name : n.name
+    if (n.isDirectory()) out.push(...listTree(root, r)); else out.push(r)
+  }
+  return out
+}
+function sampleDir() {
+  const dirs = readdirSync(join(WORK, 'tmp')).filter((n) => n.startsWith('rk3326-studio-sample-'))
+  dirs.sort((a, b) => statSync(join(WORK, 'tmp', a)).mtimeMs - statSync(join(WORK, 'tmp', b)).mtimeMs)
+  return join(WORK, 'tmp', dirs[dirs.length - 1])
+}
+
+const cfg = join(WORK, 'cfg')
+mkdirSync(join(WORK, 'tmp'), { recursive: true })
+mkdirSync(cfg, { recursive: true })
+const app = await electron.launch({
+  args: ['--no-sandbox', '--user-data-dir=' + join(WORK, 'ud'), '.'],
+  cwd: ROOT,
+  env: { ...process.env, TMPDIR: join(WORK, 'tmp'), XDG_CONFIG_HOME: cfg, HOME: cfg }
+})
+const page = await app.firstWindow()
+page.setDefaultTimeout(6000)
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+await page.setViewportSize({ width: 1080, height: 900 })
+await page.waitForTimeout(1200)
+const setup = page.getByRole('button', { name: /Do it for me/ })
+if (await setup.count()) { await setup.first().click(); await page.waitForTimeout(500) }
+await page.getByRole('button', { name: 'Try a sample card' }).click()
+await page.waitForTimeout(1500)
+
+const body = () => page.evaluate(() => document.body.innerText.replace(/\n+/g, '\n'))
+// Waits up to a few seconds for a text to show (a busy machine can take longer than a fixed wait).
+const waitText = async (t, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if ((await body()).includes(t)) return true; await page.waitForTimeout(250) } return false }
+const fakeOpen = (paths) => app.evaluate(({ dialog }, fp) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: fp }) }, paths)
+const fakeCancel = () => app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] }) })
+const fakeSave = (p) => app.evaluate(({ dialog }, fp) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: fp }) }, p)
+const openTool = async (title) => {
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await page.locator('li', { has: page.getByText(title, { exact: true }) }).first().locator('button').first().click()
+  await page.waitForTimeout(700)
+}
+const backToTools = async () => { await page.getByRole('button', { name: 'Back to tools' }).click().catch(() => {}); await page.waitForTimeout(400) }
+const check = async (name, fn) => {
+  try { const why = await fn(); if (why) fault(name, why); else pass(name) } catch (e) { fault(name, String(e.message).split('\n')[0]) }
+  await backToTools()
+}
+const undoFromHistory = async () => {
+  await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(800)
+  await page.locator('button').filter({ hasText: /^Undo$/ }).first().click()
+  await page.waitForTimeout(400)
+  await page.getByRole('button', { name: /^Put back$|^Remove$|^Undo$/ }).last().click()
+  await page.waitForTimeout(2000)
+}
+
+
+// Setup: the drop handler gets the folder's path when a folder is dropped (a web drop only has its files).
+await app.evaluate(({ ipcMain }) => {
+  const orig = ipcMain._invokeHandlers.get('games:drop')
+  if (!orig) throw new Error('games:drop handler not found')
+  ipcMain.removeHandler('games:drop')
+  globalThis.__dropPaths = null
+  ipcMain.handle('games:drop', (e, id, dropped) => orig(e, id, globalThis.__dropPaths ?? dropped))
+})
+// Drops files (or, with folder, a folder: `files` must hold one file inside it) on the Games page.
+const dropOn = async (files, folder = null) => {
+  await app.evaluate((_, f) => { globalThis.__dropPaths = f }, folder ? [folder] : null)
+  await page.evaluate(() => { document.querySelectorAll('#ds').forEach((n) => n.remove()); const i = document.createElement('input'); i.type = 'file'; i.id = 'ds'; i.multiple = true; i.style.display = 'none'; document.body.appendChild(i) })
+  await page.locator('#ds').setInputFiles(files)
+  await page.evaluate(() => { const d = new DataTransfer(); for (const f of document.getElementById('ds').files) d.items.add(f); document.querySelector('.drop-games').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) })
+  await app.evaluate(() => { globalThis.__dropPaths = null })
+  await page.waitForTimeout(800)
+}
+
+await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(700)
+const step = (name, why) => (why ? fault(name, why) : pass(name))
+// The games folder of the sample card is its EASYROMS partition: paths below are relative to it.
+const gamesDir = () => join(sampleDir(), 'EASYROMS')
+// The app's own notes on the card (history, repairs) are not games: left out of every list.
+const onCard = () => listTree(gamesDir()).filter((x) => !x.startsWith('.rk3326-studio/') && !x.startsWith('rk3326-studio/'))
+// Waits (up to ms) until every card path in list is there. Copies take time on a busy machine.
+const waitCard = async (list, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const c = onCard(); if (list.every((w) => c.includes(w))) return true; await page.waitForTimeout(300) } return false }
+const cardHas = (rel) => onCard().includes(rel)
+const cardNot = (rel) => !cardHas(rel)
+
+// Case (a): a folder with subfolders "gba" and "Super Nintendo", a nested folder, a hidden file and a text file.
+{
+  const before = onCard()
+  await dropOn([join(FIX, 'folder/gba/Mario.gba')], join(FIX, 'folder'))
+  let t = await body()
+  const bad = []
+  if (!t.includes('Game Boy Advance: 3 games')) bad.push('GBA total is not 3 (Mario, Metroid, nested Pokemon)')
+  if (!t.includes('Super Nintendo: 1 game')) bad.push('SNES total is not 1')
+  if (!/1 other file is left alone/.test(t)) bad.push('left-out line is not "1 other file is left alone."')
+  if (!t.includes('Add 4 games')) bad.push('button is not "Add 4 games"')
+  step('a: folder plan totals and left-out line', bad.join('; ') || null)
+  const add = page.getByRole('button', { name: /^Add \d+ games?$/ })
+  await add.click()
+  const want = ['gba/Mario.gba', 'gba/Metroid.gba', 'gba/Pokemon.gba', 'snes/Zelda.sfc']
+  await waitCard(want)
+  await waitText('added', 8000)
+  t = await body()
+  const card = onCard().filter((x) => !before.includes(x))
+  const miss = want.filter((w) => !card.includes(w))
+  const extra = card.filter((c) => !want.includes(c))
+  step('a: files on the card', [...miss.map((m) => 'missing ' + m), ...extra.map((e) => 'unexpected ' + e)].join('; ') || null)
+  step('a: hidden and text files not on the card', [cardHas('gba/.hidden.gba') ? 'hidden copied' : '', card.some((c) => c.endsWith('notes.txt')) ? 'txt copied' : ''].filter(Boolean).join('; ') || null)
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
+  await waitText('Taken back', 8000)
+  const afterUndo = onCard().filter((x) => !before.includes(x))
+  step('a: Undo takes the games back', afterUndo.length ? 'still on the card: ' + afterUndo.join(', ') : null)
+  await page.screenshot({ path: join(WORK, 'a-after.png') })
+}
+// Closing can hang on this machine: give it 15 seconds, then stop the app's process.
+await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))])
+try { app.process().kill('SIGKILL') } catch {}
+for (const [n, r] of results) console.log(n.padEnd(48), r)
+console.log('WORK', WORK)
+process.exit(results.some(([, r]) => r !== 'pass') ? 1 : 0)
