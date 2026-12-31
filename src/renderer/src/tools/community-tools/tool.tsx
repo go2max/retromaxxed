@@ -4,6 +4,8 @@ import { problemText } from '../index'
 import './tool.css'
 import type { ToolResult } from '../../../../core/tool-types'
 import { formatSize } from '../../format'
+import { communityPageShown } from '../../../../core/community-tools'
+import rawList from '../../../../../data/community-tools.json'
 
 /** What the main process sends for one entry. Names and words only: no card or computer paths. */
 interface Entry {
@@ -258,5 +260,6 @@ export const tool: ToolScreen = {
   title: 'Community tools',
   summary: 'A short list of tools we have checked ourselves. Read the full file first, then copy it to the card. Undo and removal are in History.',
   group: 'Handheld',
+  shown: () => communityPageShown(rawList),
   Screen
 }

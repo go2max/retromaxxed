@@ -202,3 +202,15 @@ export function checkCommunityList(raw: unknown): CheckResult {
   if (problems.length > 0) return { ok: false, problems }
   return { ok: true, list: raw as unknown as CommunityList }
 }
+
+/** The Community tools page id (its help and guide pages use it too). */
+export const COMMUNITY_PAGE_ID = 'community-tools'
+
+/**
+ * Whether the Community tools page, its help and its guide page are shown: only when the list has at least one entry
+ * and passes the check. Pure: the caller passes the list it reads, so the window, the guide builder and the tests share one rule.
+ */
+export function communityPageShown(raw: unknown): boolean {
+  const result = checkCommunityList(raw)
+  return result.ok && result.list.tools.length > 0
+}

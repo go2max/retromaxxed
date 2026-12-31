@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readHelpFiles } from '../src/core/help.ts'
+import { communityPageShown, COMMUNITY_PAGE_ID } from '../src/core/community-tools.ts'
 
 export const GUIDE_DIR = fileURLToPath(new URL('../docs/guide/', import.meta.url))
 export const HELP_DIR = fileURLToPath(new URL('../data/help/', import.meta.url))
@@ -394,7 +395,8 @@ ${body}
 
 /** Builds the site into outDir. Refuses, with every problem listed, when the guide is not sound. */
 /** The Help dictionary (data/help/*.json, issue #361) as Markdown: the same words the app shows. Throws when a file is wrong. */
-export function helpMarkdown(helpDir = HELP_DIR) {
+export function helpMarkdown(helpDir = HELP_DIR, options = {}) {
+  const showCommunity = options.showCommunity ?? communityShown()
   const files = readdirSync(helpDir)
     .filter((n) => n.endsWith('.json'))
     .sort()
@@ -402,6 +404,7 @@ export function helpMarkdown(helpDir = HELP_DIR) {
   const result = readHelpFiles(files)
   if (!result.ok) throw new Error(`The help texts have ${result.problems.length} problem(s):\n${result.problems.join('\n')}`)
   const sections = [...result.entries]
+    .filter((e) => showCommunity || e.where !== COMMUNITY_PAGE_ID)
     .sort((a, b) => a.title.localeCompare(b.title))
     .map((e) => {
       const lines = [`## ${e.title}`, '', e.short, '']
@@ -418,11 +421,22 @@ export function helpMarkdown(helpDir = HELP_DIR) {
   return ['# Help', '', 'The same words as the Help tab in the app.', '', checked, '', ...sections].join('\n')
 }
 
-export function buildSite(outDir, guideDir = GUIDE_DIR) {
-  const names = readdirSync(guideDir).filter((n) => n.endsWith('.md')).sort()
-  const pages = names.map((name) => ({ name, slug: name.replace(/\.md$/, ''), source: readFileSync(resolve(guideDir, name), 'utf8') }))
+/** The Community tools page is on the site only while its list has an entry (see src/core/community-tools.ts). */
+export const COMMUNITY_GUIDE = 'community-tools.md'
+export function communityShown(listFile = fileURLToPath(new URL('../data/community-tools.json', import.meta.url))) {
+  return communityPageShown(JSON.parse(readFileSync(listFile, 'utf8')))
+}
+
+export function buildSite(outDir, guideDir = GUIDE_DIR, options = {}) {
+  const showCommunity = options.showCommunity ?? communityShown()
+  const names = readdirSync(guideDir).filter((n) => n.endsWith('.md') && (showCommunity || n !== COMMUNITY_GUIDE)).sort()
+  const pages = names.map((name) => ({
+    name,
+    slug: name.replace(/\.md$/, ''),
+    source: readFileSync(resolve(guideDir, name), 'utf8').split('\n').filter((line) => showCommunity || !line.includes(`(${COMMUNITY_GUIDE})`)).join('\n')
+  }))
   // The help texts go on the site as one more page, from the same files the app reads.
-  pages.push({ name: 'help.md', slug: 'help', source: helpMarkdown() })
+  pages.push({ name: 'help.md', slug: 'help', source: helpMarkdown(HELP_DIR, { showCommunity }) })
   for (const p of pages) p.title = parsePage(p.source).title
   const problems = collectProblems(pages)
   if (problems.length > 0) {
