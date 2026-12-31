@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
@@ -215,7 +216,7 @@ describe('tester marks and the state rule (#302)', () => {
 
 describe('the source check over weeks (#302)', () => {
   it('a source missing for less than two weeks is not gone; gone after two weeks; back when it returns', () => {
-    const first = sourceStep({ missingSince: null, gone: false }, 'missing', '2026-12-28')
+    const first = sourceStep({ missingSince: null }, 'missing', '2026-12-28')
     expect(first).toEqual({ missingSince: '2026-12-28', gone: false })
     const week = sourceStep(first, 'missing', '2027-01-04')
     expect(week.gone).toBe(false)
@@ -291,5 +292,37 @@ describe('the private record of a game refusal (#302)', () => {
         expect(line, f).not.toMatch(/robot-out|records/)
       }
     }
+  })
+})
+
+describe('the ready folder and the owner steps (#302)', () => {
+  const script = fileURLToPath(new URL('../scripts/prepare-library.mjs', import.meta.url))
+  const steps = (text: string) => text.split('\n').filter((l) => /^\d+\. /.test(l))
+
+  it('writes OWNER-STEPS.md with at most six steps, and the docs repeat exactly the same steps', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'owner-steps-'))
+    const target = join(dir, 'ready')
+    try {
+      execFileSync(process.execPath, [script, target], { encoding: 'utf8' })
+      const written = steps(readFileSync(join(target, 'OWNER-STEPS.md'), 'utf8'))
+      expect(written.length).toBeGreaterThan(0)
+      expect(written.length).toBeLessThanOrEqual(6)
+      const docs = steps(readFileSync(join(LIB, '..', 'docs', 'maintainers', 'open-the-library.md'), 'utf8'))
+      expect(docs).toEqual(written)
+      // The forms and workflows for marks and take-downs are in the ready folder, in their places.
+      for (const f of ['.github/ISSUE_TEMPLATE/mark.yml', '.github/ISSUE_TEMPLATE/takedown.yml', '.github/ISSUE_TEMPLATE/game.yml', '.github/workflows/marks.yml', '.github/workflows/weekly.yml', 'docs/testers.md']) {
+        expect(existsSync(join(target, f)), f).toBe(true)
+      }
+      const labels = JSON.parse(readFileSync(join(target, 'labels.json'), 'utf8')) as { name: string }[]
+      expect(labels.map((l) => l.name)).toEqual(['library-share', 'library-game', 'library-mark', 'library-takedown', 'check-later'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('the testers rules say what a mark means and that the maker cannot count', () => {
+    const text = readFileSync(join(LIB, 'docs', 'testers.md'), 'utf8')
+    expect(text).toMatch(/maker of a game cannot mark/)
+    expect(text).toMatch(/two different testers/)
   })
 })

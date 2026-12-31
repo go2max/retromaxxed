@@ -64,3 +64,10 @@ takedown request, and write "what is kept" in the first line. There is no public
 The owner can stop all publishing with one switch: `"publishing": false` in `library/config.json`. Waiting shares stay
 waiting and are tried again when it is turned back on. The app also shows nothing from the library while its address
 is empty.
+
+## Games (#302)
+
+- A game is listed as **waiting** until two testers say it works, with no open problem; then it is **tested**. The rules for testers are in `docs/testers.md`.
+- A game's source that is missing for two weeks in a row is **source-gone** (weekly check). When it returns, the state goes back by the rule.
+- A maker can take a game down at any time with the take-down form. Its file is removed and its checksum stays on the removed list.
+- Refused game files are recorded in the private record, as saves are (only the account number, name, checksum, day, result and reason).

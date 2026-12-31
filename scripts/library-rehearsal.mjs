@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -17,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const LIB = join(HERE, '..', 'library')
 const robot = await import(pathToFileURL(join(LIB, 'robot', 'check-share.mjs')).href)
-const { finish, prepare, reply, virusTotal } = robot
+const { finish, marks, prepare, reply, takedown, virusTotal, weekly } = robot
 
 process.env.VT_API_KEY = 'rehearsal-not-a-real-key'
 const NOW = new Date('2026-12-28T12:00:00.000Z')
@@ -260,6 +261,159 @@ try {
     check('stop switch: nothing is published', index(root).length === 0 && r.replies.length === 0)
     check('stop switch: waiting shares are kept as they were', readFileSync(join(root, 'state/queue.json'), 'utf8') === before)
     check('stop switch: nothing is posted', r.posted.length === 0)
+  }
+
+/* ---------- games (#302): made-up game files, fake GitHub repositories, the same fake VirusTotal ---------- */
+
+/** A Game Boy Advance file with the fixed byte and a valid complement check. Made here, never a real game. */
+function gbaRom(extra = 0) {
+  const d = Buffer.alloc(64 * 1024 + extra, 0x11)
+  d[0xb2] = 0x96
+  let s = 0
+  for (let i = 0xa0; i <= 0xbc; i++) s = (s + d[i]) & 0xff
+  d[0xbd] = (-(s + 0x19)) & 0xff
+  return d
+}
+
+function gameBody(n, o = {}) {
+  const boxes = o.statements === false
+    ? ['- [ ] The game is mine', '- [x] The source is open', '- [x] The game is complete', '- [x] No ads, no tracking']
+    : ['- [x] The game is mine', '- [x] The source is open', '- [x] The game is complete', '- [x] No ads, no tracking']
+  return [
+    '### Console', '', 'Game Boy Advance', '',
+    '### Game title', '', 'Rehearsal Game', '',
+    '### Number of players', '', '1', '',
+    '### Licence', '', o.licence ?? 'MIT', '',
+    '### Source link', '', o.source ?? 'https://github.com/maker/rehearsal-game', '',
+    '### Picture link', '', '_No response_', '',
+    '### Game file', '', `https://github.com/user-attachments/files/${n}/game.gba`, '',
+    '### Statements', '', ...boxes, '',
+    '### Malware check', '', '- [x] I agree to VirusTotal', ''
+  ].join('\n')
+}
+
+function markBody(game, result) {
+  return `### Game id\n\n${game}\n\n### Result\n\n${result}\n\n### Handheld\n\nRG351P\n\n### System\n\nArkOS\n`
+}
+function takedownBody(game) {
+  return `### Game id\n\n${game}\n\n### Confirm\n\n- [x] I made this game\n`
+}
+
+/** The game files and the GitHub repositories, on top of the save fakes. Anything else goes to the save fakes. */
+function gameNet(base, games, repos) {
+  return async (input, init) => {
+    const url = String(input)
+    const g = /^https:\/\/github\.com\/user-attachments\/files\/(\d+)\/game\.gba$/.exec(url)
+    if (g) {
+      const b = games.get(Number(g[1]))
+      return b ? new Response(new Uint8Array(b), { status: 200 }) : new Response('', { status: 404 })
+    }
+    const r = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)$/.exec(url)
+    if (r) {
+      const a = repos.get(r[1]) ?? { status: 404, body: null }
+      return new Response(a.body ? JSON.stringify(a.body) : '', { status: a.status, headers: { 'content-type': 'application/json' } })
+    }
+    return base(input, init)
+  }
+}
+const repoOk = (owner, licence = 'MIT') => ({ status: 200, body: { private: false, license: { spdx_id: licence }, owner: { login: owner } } })
+
+/** One mark run: writes the forms the workflow would list, runs the marks step, and returns the replies it wrote. */
+async function markRun(root, issues, net) {
+  rmSync(join(root, 'robot-out'), { recursive: true, force: true })
+  mkdirSync(join(root, 'robot-out'), { recursive: true })
+  writeFileSync(join(root, 'robot-out', 'mark-issues.json'), JSON.stringify(issues))
+  await marks(root, NOW, JSON.parse(readFileSync(join(root, 'config.json'), 'utf8')), net)
+  return sideTexts(root)
+}
+async function takeRun(root, issues) {
+  rmSync(join(root, 'robot-out'), { recursive: true, force: true })
+  mkdirSync(join(root, 'robot-out'), { recursive: true })
+  writeFileSync(join(root, 'robot-out', 'takedown-issues.json'), JSON.stringify(issues))
+  takedown(root)
+  return sideTexts(root)
+}
+/** The text of each reply written this run, by issue number. */
+function sideTexts(root) {
+  const list = JSON.parse(readFileSync(join(root, 'robot-out', 'side-replies.json'), 'utf8'))
+  return new Map(list.map((r) => [r.number, readFileSync(join(root, r.file), 'utf8').trim()]))
+}
+const games = (root) => index(root).filter((i) => i.kind === 'game')
+
+  // 13. A game (#302): the form and checks, its own copy, waiting; tester marks; source gone and back; take-down.
+  {
+    const root = freshRoot()
+    const good = gbaRom()
+    const goodSha = sha(good)
+    const fakes = new Map([[30, good]])
+    const repos = new Map([['maker/rehearsal-game', repoOk('maker')]])
+    const base = fakeNet({ zips: new Map() })
+    const net = gameNet(base, fakes, repos)
+    const gi = (n, login = 'maker', o) => ({ number: n, login, body: gameBody(n, o), kind: 'game' })
+
+    const first = await run(root, [gi(30)], net)
+    const g = games(root)[0]
+    check('a game goes through the form, the checks and VirusTotal, and is listed as waiting',
+      first.replies[0]?.kind === 'published' && g?.state === 'waiting' && g.marks.works === 0, first.replies[0]?.kind)
+    check('a listed game is its own copy, named by its SHA-256', g?.sha256 === goodSha && g.file === `files/games/${goodSha}.gba` && existsSync(join(root, g.file)))
+
+    const ann = await markRun(root, [{ number: 31, login: 'ann', body: markBody(g.id, 'Works') }, { number: 32, login: 'bo', body: markBody(g.id, 'Works') }], net)
+    check('two testers say works: the game is tested', games(root)[0].state === 'tested' && games(root)[0].marks.works === 2)
+    const own = await markRun(root, [{ number: 33, login: 'maker', body: markBody(g.id, 'Works') }], net)
+    check("the maker's own mark is not counted", games(root)[0].marks.works === 2 && /cannot mark/.test(own.get(33) ?? ''), own.get(33))
+    check('the reply to a counted mark says so', /counted/.test(ann.get(31) ?? ''), ann.get(31))
+
+    await markRun(root, [{ number: 34, login: 'dee', body: markBody(g.id, 'Problem') }], net)
+    check('a problem mark puts the game back to waiting', games(root)[0].state === 'waiting' && games(root)[0].marks.problem === 1)
+    await markRun(root, [{ number: 35, login: 'dee', body: markBody(g.id, 'Works') }], net)
+    check('the same tester changing to works counts once, and the game is tested again', games(root)[0].state === 'tested' && games(root)[0].marks.works === 3 && games(root)[0].marks.problem === 0)
+
+    const gone = gameNet(base, fakes, new Map())
+    await weekly(root, NOW, gone)
+    check('a source missing once is not gone yet', games(root)[0].state === 'tested')
+    await weekly(root, new Date(NOW.getTime() + 14 * 86_400_000), gone)
+    check('a source missing for two weeks is source-gone', games(root)[0].state === 'source-gone')
+    await weekly(root, new Date(NOW.getTime() + 21 * 86_400_000), gameNet(base, fakes, repos))
+    check('when the source returns the game goes back by the rule', games(root)[0].state === 'tested')
+
+    // Refusals: each one bad game, each with its own reply.
+    const bad = new Map([[40, gbaRom(1)], [41, gbaRom(2)], [42, gbaRom(3)], [43, gbaRom(4)], [45, good], [46, gbaRom(5)]])
+    const badHeader = bad.get(40)
+    badHeader[0xbd] = (badHeader[0xbd] + 1) & 0xff
+    const refusals = gameNet(base, new Map([...fakes, ...bad]), new Map([...repos, ['maker/other-game', { status: 404, body: null }]]))
+    // Each refusal below is sent from the same made-up account, so the per-account daily limit is raised for this part only.
+    const raise = () => writeFileSync(join(root, 'config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(root, 'config.json'), 'utf8')), sharesPerPersonPerDay: 100 }))
+    raise()
+    await writeFile(join(root, 'state', 'blocked.json'), JSON.stringify({ format: 1, sha256: [sha(bad.get(46))] }))
+    const r = await run(root, [
+      gi(40),
+      gi(41, 'maker', { licence: 'GPL-3.0-only' }),
+      gi(42, 'someone-else'),
+      gi(43, 'maker', { source: 'https://github.com/maker/other-game' }),
+      gi(44, 'maker', { statements: false }),
+      gi(45),
+      gi(46)
+    ], refusals)
+    const kindOf = (n) => r.replies.find((x) => x.number === n)?.kind
+    check('a game file with a wrong header is refused', kindOf(40) === 'refused' && /not a valid game/.test(r.reasonOf(40)), r.reasonOf(40))
+    check('a licence the repository does not have is refused', kindOf(41) === 'refused' && /licence/.test(r.reasonOf(41)), r.reasonOf(41))
+    check('a repository of another account is refused', kindOf(42) === 'refused' && /account that sends/.test(r.reasonOf(42)), r.reasonOf(42))
+    check('a repository that is gone is refused', kindOf(43) === 'refused' && /could not be found/.test(r.reasonOf(43)), r.reasonOf(43))
+    check('a statement not ticked is refused', kindOf(44) === 'refused' && /tick every statement/.test(r.reasonOf(44)), r.reasonOf(44))
+    check('a copy of a listed game is not listed again', kindOf(45) === 'refused' && games(root).length === 1, r.reasonOf(45))
+    check('a file on the commercial list is refused', kindOf(46) === 'refused' && /known commercial/.test(r.reasonOf(46)), r.reasonOf(46))
+
+    // Take-down: only the maker; the file goes; the same file is not listed again.
+    const notMaker = await takeRun(root, [{ number: 50, login: 'ann', body: takedownBody(g.id) }])
+    check('a take-down by someone who is not the maker changes nothing', games(root).length === 1 && /Only the maker/.test(notMaker.get(50) ?? ''))
+    await takeRun(root, [{ number: 51, login: 'maker', body: takedownBody(g.id) }])
+    check('a take-down by the maker removes the game from the list and its file', games(root).length === 0 && !existsSync(join(root, g.file)))
+    const removedGames = JSON.parse(readFileSync(join(root, 'removed.json'), 'utf8')).games
+    check('the taken-down checksum stays on the removed list', removedGames.some((x) => x.sha256 === goodSha))
+    fakes.set(52, good)
+    raise()
+    const back = await run(root, [gi(52)], net)
+    check('a taken-down game sent again is refused', back.replies[0]?.kind === 'refused' && /removed from the library/.test(back.reasonOf(52)), back.reasonOf(52))
   }
 
   // 12. The shipped switch is off.
