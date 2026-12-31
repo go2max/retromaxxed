@@ -67,7 +67,8 @@ describe('the real guide', () => {
     // zip storage, button layouts and borders, one copy per game, the problem list, the card map, the system download,
     // RetroAchievements and the card-name question. Then the computer's internet over USB (issue 334) and comparing saves (issue 127).
     // 48th: the backups on this computer page. 49th: Community tools (its page is on the site only with a list entry).
-    expect(names).toHaveLength(49)
+    // 50th: Play together (issue 128).
+    expect(names).toHaveLength(50)
   })
 
   it('has no broken links, headings, forbidden links or unsupported Markdown', () => {

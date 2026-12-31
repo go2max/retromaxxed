@@ -152,7 +152,7 @@ function namesFor(plan: CopyPlan, action: PlanItem['action']): string[] {
  * Finds the paired handheld for the address typed, or else the one on the card, and points the config at it. The same
  * checks for Look, Copy and Compare: the card first, then the host key, then the config. Writes only the pairing files.
  */
-async function pairedHandheld(context: ToolContext, env: WifiSavesEnv, typedAddress: unknown): Promise<{ ok: true; configPath: string; address: string; port: number; shortCode: string; link: Link } | { ok: false; message: string }> {
+export async function pairedHandheld(context: ToolContext, env: WifiSavesEnv, typedAddress: unknown): Promise<{ ok: true; configPath: string; address: string; port: number; shortCode: string; link: Link } | { ok: false; message: string }> {
   const safety = checkDrive(context.drive)
   if (!safety.ok) return { ok: false, message: safety.reason }
   const typed = typedAddress

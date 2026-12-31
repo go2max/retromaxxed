@@ -1,0 +1,34 @@
+[
+  {
+    "id": "job-play-together",
+    "kind": "job",
+    "title": "How do I play one game together on two handhelds?",
+    "also": ["play together", "two player", "multiplayer", "netplay", "link two handhelds", "hotspot", "host and join"],
+    "short": "Check the two cards first. The check only reads, then follow the steps for a hotspot or a router. Not tried on two handhelds yet.",
+    "body": [
+      { "type": "p", "text": "1. Put both cards in this computer. Open the Tools tab, then Play together, in the Handheld group. Choose the second card." },
+      { "type": "p", "text": "2. Look for games on this card, and choose the game. The same game file must be on both cards. This page does not copy games." },
+      { "type": "p", "text": "3. Press Check the two cards. Each line says Yes, No or Can't tell. Fix every No first. Check Can't tell lines by hand." },
+      { "type": "p", "text": "4. Follow the steps for the way you connect: the handheld's own hotspot (no router), or a router. The words in quotes are the names on the handheld's menu." },
+      { "type": "p", "text": "Neither route has been tried on two real handhelds yet. The steps come from dArkOS's scripts and from RetroArch's guide. A game is listed as working only when a report names the devices used." }
+    ],
+    "where": "play-together",
+    "links": [],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "word-play-together-versions",
+    "kind": "word",
+    "title": "Why can't the check say whether the emulator versions match?",
+    "also": ["emulator version", "core version", "can't tell"],
+    "short": "The cards do not hold the emulator and its version yet, so the check says Can't tell for that line.",
+    "body": [
+      { "type": "p", "text": "Look up the emulator and its version on each handheld yourself. They must match exactly, as RetroArch requires for netplay." }
+    ],
+    "where": "play-together",
+    "links": [],
+    "outside": [],
+    "tried": "no"
+  }
+]
