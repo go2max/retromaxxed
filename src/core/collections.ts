@@ -277,7 +277,7 @@ export async function saveCollection(drive: Drive, request: SaveRequest): Promis
   if (!read.ok) return { status: 'failed', reason: read.reason }
   const existing = read.files.find((file) => file.name.toLowerCase() === named.name.toLowerCase())
   if (request.version === null) {
-    if (existing) return { status: 'refused', reason: 'A collection with this name is already on the card. Pick another name, or use Update on it.' }
+    if (existing) return { status: 'refused', reason: 'A collection with this name is already on the card. Pick another name. To replace this list, take it off the card first.' }
   } else if (!existing || existing.version !== request.version) {
     return { status: 'changed' }
   }

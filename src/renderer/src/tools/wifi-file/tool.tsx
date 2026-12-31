@@ -437,6 +437,10 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
               </div>
             )}
 
+            {!busy && ssid.trim() === '' && <p className="muted small">Type the network name first.</p>}
+            {!busy && ssid.trim() !== '' && chosen === null && fromComputer === null && pass === '' && (
+              <p className="muted small">Type the password, or use this computer&apos;s Wi-Fi above.</p>
+            )}
             <div className="inline-actions">
               <button
                 type="submit"

@@ -13,6 +13,9 @@ import {
   isFirstStartChoice
 } from '../../core/first-start'
 import type { MainTool, ToolContext } from '../../core/tool-types'
+import { cardKeyOf } from '../../core/written-log'
+import { validTickState } from '../../core/first-start-ticks'
+import { loadTicks, saveTicks } from '../first-start-ticks'
 
 const FORMATS = {
   text: { extension: 'txt', render: firstStartText },
@@ -43,11 +46,33 @@ export const tool: MainTool = {
     async load(context) {
       const hasBootIni = await bootHasIni(context)
       const choices = firstStartChoices()
+      const key = cardKeyOf(context.drive)
+      const saved = key === null ? { state: null, damaged: false, aside: null } : await loadTicks(key)
       return {
         detection: detectFirstStart(context.drive.partitions, hasBootIni),
         choices,
-        plans: choices.map((choice) => firstStartFor(choice.id))
+        plans: choices.map((choice) => firstStartFor(choice.id)),
+        // Kept for this computer only, under the card key. Null key: this card can't be told apart, so nothing is kept.
+        kept: key === null ? 'no-key' : 'ok',
+        saved
       }
+    },
+
+    /** The window sends the chosen system and its tick names. Refused when the card has no key. */
+    async setState(context, args) {
+      const key = cardKeyOf(context.drive)
+      if (key === null) return { kept: false }
+      if (!validTickState(args)) throw new Error('Unknown checklist state')
+      await saveTicks(key, { system: args.system, ticks: [...args.ticks] })
+      return { kept: true }
+    },
+
+    /** Forgets this card's ticks and system. */
+    async startOver(context) {
+      const key = cardKeyOf(context.drive)
+      if (key === null) return { kept: false }
+      await saveTicks(key, null)
+      return { kept: true }
     },
 
     async save(context, args) {
