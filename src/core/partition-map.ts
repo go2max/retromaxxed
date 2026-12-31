@@ -85,11 +85,14 @@ export function roleOf(label: string, format: string): { role: PartRole; roleTex
   return { role: 'unknown', roleText: 'Unknown. Couldn\u2019t tell what this part is for.' }
 }
 
+/** The one thing to do after "couldn't read it". Every such reason ends with it. */
+export const COULDNT_READ_ACTION = 'Copy off what can still be read, back up, then set the card up again.'
+
 const couldntRead = (
   source: 'card-copy' | 'system-list',
   cardBytes: number,
   reason: string
-): PartitionMap => ({ status: 'couldnt-read', source, cardBytes, reason })
+): PartitionMap => ({ status: 'couldnt-read', source, cardBytes, reason: `${reason}. ${COULDNT_READ_ACTION}` })
 
 /** Builds the map from a card's partition table read from a copy. Overlapping or impossible parts are "couldn't read it". */
 export function mapOfTable(outcome: TableOutcome, cardBytes: number): PartitionMap {

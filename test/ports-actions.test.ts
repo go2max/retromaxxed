@@ -102,6 +102,23 @@ describe('set aside', () => {
     expect(await snapshot(root)).toEqual(before)
   })
 
+  it('a file added after the preview shows up in a new preview, so the set-aside can refuse the old plan', async () => {
+    await put('hero.sh', '#!/bin/sh\n')
+    await put('hero/game.bin', 50)
+    const drive = driveAt(root)
+    const row = await rowNamed(drive, 'hero')
+    const first = await previewSetAside(drive, [row], 'Set aside ports')
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    await put('hero/added-later.txt', 'new after the preview\n')
+    const again = await previewSetAside(drive, [await rowNamed(drive, 'hero')], 'Set aside ports')
+    expect(again.ok).toBe(true)
+    if (!again.ok) return
+    // Not the same files as the plan the window holds: the tool refuses the set-aside (see src/main/tools/ports.ts).
+    expect(again.plan.steps.map((s) => s.from).sort()).not.toEqual(first.plan.steps.map((s) => s.from).sort())
+    expect(again.plan.steps.map((s) => s.from)).toContain('ports/hero/added-later.txt')
+  })
+
   it('never moves a shared folder: only the chosen script goes', async () => {
     await put('one.sh', 'GAMEDIR=/roms/ports/shared\n')
     await put('two.sh', 'GAMEDIR=/roms/ports/shared\n')

@@ -537,6 +537,11 @@ export async function savePending(store: HealthStore, key: string, pending: Pend
 }
 
 /** The fingerprint for a drive, or null when the computer didn't report every size. Null means: keep nothing. */
+/** What the window says when a damaged history file was set aside. Plain words; the card is not touched. */
+export function setAsideNote(names: string[]): string {
+  return `A history file couldn't be read. It was set aside as ${names.join(', ')} and a new history was started. The card was not touched.`
+}
+
 export function keyFor(drive: Drive): string | null {
   return fingerprintOf(drive)
 }

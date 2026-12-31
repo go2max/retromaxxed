@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  setAsideNote,
   HELD_CAP,
   HealthWriteError,
   LINE_CAP,
@@ -462,3 +463,13 @@ describe('a card that holds less than it reports', () => {
     expect(warningsFor(file)).toEqual([])
   })
 })
+
+describe('a set-aside history', () => {
+  it('says the history couldn\'t be read, names the file, and never says no results are kept', () => {
+    const note = setAsideNote(['c9c7f801bc1f-1.json.damaged-2026-12-30'])
+    expect(note).toMatch(/couldn't be read/)
+    expect(note).toMatch(/c9c7f801bc1f-1\.json\.damaged-2026-12-30/)
+    expect(note).not.toMatch(/No results are kept/)
+  })
+})
+

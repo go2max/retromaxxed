@@ -253,7 +253,8 @@ const NAV_ORDER = [
   'computer-internet',
   'button-layouts-borders',
   'retroachievements',
-  'card-name-question'
+  'card-name-question',
+  'kept-backups'
 ]
 
 const STYLE = `

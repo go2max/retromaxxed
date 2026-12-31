@@ -279,9 +279,22 @@ function problemOf(size: number, bytes: Buffer | null, parsed: boolean): DtbProb
   return whyNotDtb(bytes)
 }
 
+/**
+ * The hardware files boot.ini loads that are not on the card. A boot.ini with "if" names files for several handhelds and
+ * loads the one that fits, so there a missing one is normal as long as another is there. A name with a folder in front
+ * is not judged: only the top folder was listed.
+ */
+export function missingFromBootIni(ini: string, active: Iterable<string>, present: ReadonlySet<string>): string[] {
+  const lines = ini.split(/\r?\n/).filter((l) => !/^\s*#/.test(l))
+  const inFolder = (name: string) => lines.some((l) => l.toLowerCase().includes(`/${name}`))
+  const missing = [...active].filter((n) => !present.has(n) && !inFolder(n))
+  const chooses = lines.some((l) => /(^|[;\s])if\s/.test(l))
+  return chooses && [...active].some((n) => present.has(n) || inFolder(n)) ? [] : missing
+}
+
 export async function scanBoot(
   folder: string
-): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; otherFiles: BootOtherFile[]; files: string[]; unlisted: string[] }> {
+): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; otherFiles: BootOtherFile[]; files: string[]; unlisted: string[]; missingInUse: string[] }> {
   const names = await readdir(folder)
   const iniName = names.find((n) => n.toLowerCase() === 'boot.ini')
   const ini = iniName ? await readFile(join(folder, iniName), 'utf8').catch(() => '') : ''
@@ -306,7 +319,10 @@ export async function scanBoot(
     dtbs.push(file)
   }
   const { files: otherFiles, unlisted } = await otherBootFiles(folder)
-  return { dtbs, hasBootIni: iniName !== undefined, otherFiles, files: names, unlisted }
+  // Hardware files that boot.ini loads but that are not on the card: the card can't start with them.
+  const present = new Set(names.filter(isDtb).map((n) => n.toLowerCase()))
+  const missingInUse = missingFromBootIni(ini, active, present)
+  return { dtbs, hasBootIni: iniName !== undefined, otherFiles, files: names, unlisted, missingInUse }
 }
 
 /** One row of the card's folder list. Unknown folders have no games and are never read. */

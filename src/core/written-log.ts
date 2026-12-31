@@ -11,7 +11,7 @@
  * write (verified-write.ts). A damaged list is set aside and reported, never trusted.
  */
 import { createHash } from 'node:crypto'
-import { lstat, readFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile } from 'node:fs/promises'
 import type { Drive, Partition } from './types'
 import { hashFileStreamed, takeWrittenNotesWhere, writeVerified, type WrittenNote } from './verified-write'
 
@@ -145,9 +145,13 @@ async function writeLogFile(path: string, card: string, mine: Array<{ note: Writ
     }
     const files = [...byKey.values()].slice(-MAX_FILES)
     const out: WrittenLog = { format: FORMAT, card, files }
+    // The first write on a computer has no folder yet: make it, or the log is never kept.
+    await mkdir(path.replace(/[\\/][^\\/]*$/, ''), { recursive: true })
     await writeVerified({ path, data: Buffer.from(JSON.stringify(out, null, 2) + '\n', 'utf8'), overwrite: true })
     return mine.length
-  } catch {
+  } catch (error) {
+    // Not shown on the card's screen; kept in the computer's log so a missing list can be traced.
+    console.error('written-log: the what-was-written list could not be kept', path, error)
     return 0
   }
 }

@@ -123,6 +123,8 @@ A maintainer reviews every pull request and does the merging. Nobody commits str
 
 Screenshots of the app and photos of people's handhelds live in the [photobook](docs/photobook.md). Add yours!
 
+**Want to chip in?** RetroMaxxed is free. If it helped you, you can [support it on Ko-fi](https://ko-fi.com/go2damax).
+
 ## Our ground rules
 
 - **No pirated games or BIOS files.** We don't host them, link to them or help find them. Bring your own. Homebrew games shared by the people who made them are welcome.

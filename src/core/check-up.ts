@@ -47,7 +47,7 @@ export class CardRemovedError extends Error {
 
 export interface CheckUpDeps {
   /** Reads the start-up partition's hardware files. Tests replace it to inject a failure. */
-  readBoot?: (folder: string) => Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; files: string[] | null }>
+  readBoot?: (folder: string) => Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; files: string[] | null; missingInUse?: string[] }>
   /** Lists games in one games partition. Tests replace it to inject a failure. */
   listGames?: (folder: string) => Promise<PartitionListing>
   /** The date to print in the report. Tests replace it. */
@@ -142,7 +142,7 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
   // Hardware files: read once, used by chip, board, screen and the system name.
   stop()
   const boot = drive.partitions.find((p) => START_LABELS.has(labelOf(p))) ?? (await findBootPartition(drive))
-  let hardware: { dtbs: DtbFile[]; hasBootIni: boolean; files: string[] | null } | null = null
+  let hardware: { dtbs: DtbFile[]; hasBootIni: boolean; files: string[] | null; missingInUse?: string[] } | null = null
   let bootState: 'absent' | 'unreadable' | 'ok' = 'absent'
   if (boot) {
     if (!boot.mountPath) bootState = 'unreadable'
@@ -207,7 +207,7 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
 
   // Screen files.
   stop()
-  steps.push(screenStep(dtbs, bootState))
+  steps.push(screenStep(dtbs, bootState, hardware?.missingInUse ?? []))
   tick()
 
   // System and version.
@@ -467,9 +467,12 @@ function boardStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'): 
   return step('board', title, 'fine', `The hardware files name the board as "${safe(model)}".`)
 }
 
-function screenStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'): CheckStep {
+function screenStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok', missingInUse: string[] = []): CheckStep {
   const title = 'Screen files'
   if (bootState !== 'ok') return step('screen', title, 'unknown', 'The hardware files could not be read, so the screen is not known.')
+  if (missingInUse.length > 0) {
+    return step('screen', title, 'look', `The start-up file in use asks for ${safe(missingInUse.join(', '), 80)}, which is not on the card.`, 'Check boot.ini on the start-up partition. The Black screen helper can show what to do.')
+  }
   const screen = identifyScreen(dtbs)
   if (screen.status === 'conflict') {
     return step(

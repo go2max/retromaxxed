@@ -185,7 +185,8 @@ export async function scanFat32(source: ByteSource, partition: number, signal?: 
     ...extra
   })
   const geo = readFat32Geometry(await source.read(0, Math.min(512, source.size)), source.size)
-  if (!geo) return base('not-fat', 'This part is not FAT32 or exFAT, so this check can\u2019t read it.')
+  // Not FAT at all: no file system is named, so the window does not say FAT32 for it.
+  if (!geo) return base('not-fat', 'This part is not FAT32 or exFAT, so this check can\u2019t read it.', { format: null })
   const table = await readFat(source, geo)
 
   const deletedRaw: RawDeleted[] = []
