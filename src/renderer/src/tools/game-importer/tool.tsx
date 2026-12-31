@@ -13,6 +13,8 @@ interface PlanItem {
   console: string | null
   to: string | null
   group: string | null
+  /** False for the tracks of a set (a .bin of a .cue): they are copied with their sheet and not counted as games. */
+  counts: boolean
   warning: string | null
   folderReason: string | null
   zipped: boolean
@@ -292,7 +294,7 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
   // Ready games by console, with count and size: the one screen's summary before the one button.
   const totals = [...readyNames.reduce((m, i) => {
     const t = m.get(i.console ?? '') ?? { name: i.console ?? '', count: 0, bytes: 0 }
-    t.count += 1
+    if (i.counts) t.count += 1
     t.bytes += i.bytes
     return m.set(i.console ?? '', t)
   }, new Map<string, { name: string; count: number; bytes: number }>()).values()]
@@ -303,7 +305,7 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
   const alreadyCount = refusedItems.filter((i) => /already on the card/.test(i.reason ?? '')).length
   const otherRefused = refusedItems.length - alreadyCount
   const openQuestions = plan?.needChoice.reduce((n, need) => n + need.files, 0) ?? 0
-  const addCount = readyNames.length
+  const addCount = readyNames.filter((i) => i.counts).length
 
   return (
     <div className="importer" onDragOver={onDragOver} onDrop={onDrop}>
