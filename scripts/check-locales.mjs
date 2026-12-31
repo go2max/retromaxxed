@@ -15,10 +15,23 @@ export const PAGES = JSON.parse(readFileSync(join(ROOT, 'data', 'locales', 'page
 /** Every file that holds moved words (from the pages list). */
 export const MOVED_FILES = [...new Set(PAGES.flatMap((p) => p.files))]
 
-/** The sidebar of App.tsx is moved; the rest of that file (the card pages) is not yet. */
+/** The sidebar of App.tsx is moved (#sidebar); files with pieces that moved are marked (#moved); the rest is not yet. */
 export function movedText(root, entry) {
   const [file, part] = entry.split('#')
   const text = readFileSync(join(root, file), 'utf8')
+  if (part === 'moved') {
+    // Pieces between "/* moved:start */" and "/* moved:end */" in the source: the parts that moved.
+    const pieces = []
+    for (let at = 0; ; ) {
+      const a = text.indexOf('/* moved:start */', at)
+      if (a < 0) break
+      const b = text.indexOf('/* moved:end */', a)
+      if (b < 0) break
+      pieces.push(text.slice(a, b))
+      at = b
+    }
+    return pieces.join('\n')
+  }
   if (part !== 'sidebar') return text
   const start = text.indexOf('<aside className="side">')
   const end = text.indexOf('</aside>', start)

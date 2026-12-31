@@ -74,6 +74,7 @@ export function SetUp({
     )
   }
 
+  /* moved:start */
   return (
     <>
       {halfway === true ? (
@@ -117,6 +118,7 @@ export function SetUp({
       </section>
     </>
   )
+  /* moved:end */
 }
 
 /**

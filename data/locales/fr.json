@@ -129,5 +129,9 @@
   "start.older.title": "Mettre un autre système sur une carte",
   "start.older.text": "Utilisez un système différent de celui de votre console actuelle. Il a ses propres étapes et son propre dossier de sauvegarde.",
   "start.older.button": "Mettre un autre système sur une carte",
-  "start.older.hide": "Masquer cette méthode"
+  "start.older.hide": "Masquer cette méthode",
+  "start.cards.title": "Mes cartes",
+  "start.cards.text": "Les cartes que vous mémorisez ne sont conservées que sur cet ordinateur. Rien n'est envoyé ailleurs.",
+  "start.cards.empty": "Aucune carte mémorisée pour l'instant. Branchez-en une, puis appuyez sur « Mémoriser cette carte ».",
+  "start.pageName": "Accueil"
 }

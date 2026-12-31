@@ -41,11 +41,11 @@ Settings keeps 6 English-only keys (see below), so 93/99 means all translatable 
 | Sidebar | 14 | 14/14 | 14/14 | 14/14 | 14/14 | translated |
 | Section names | 11 | 11/11 | 11/11 | 11/11 | 11/11 | translated |
 | Settings | 99 | 93/99 | 93/99 | 93/99 | 93/99 | translated |
-| Start page | 13 | 13/13 | 13/13 | 13/13 | 13/13 | English |
+| Start page | 17 | 17/17 | 17/17 | 17/17 | 17/17 | partly |
 | Backups on this computer | 0 | 0/0 | 0/0 | 0/0 | 0/0 | English |
 | Overview | 0 | 0/0 | 0/0 | 0/0 | 0/0 | English |
 
-To do (still English): Start page; Backups on this computer; Overview.
+To do (still English): Start page (partly); Backups on this computer; Overview.
 <!-- pages:end -->
 
 ## Still English

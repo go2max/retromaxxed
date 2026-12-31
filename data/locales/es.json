@@ -129,5 +129,9 @@
   "start.older.title": "Poner otro sistema en una tarjeta",
   "start.older.text": "Usa un sistema distinto al que tiene ahora tu consola. Tiene sus propios pasos y su propio lugar de copia de seguridad.",
   "start.older.button": "Poner otro sistema en una tarjeta",
-  "start.older.hide": "Ocultar esta forma"
+  "start.older.hide": "Ocultar esta forma",
+  "start.cards.title": "Mis tarjetas",
+  "start.cards.text": "Las tarjetas que recuerdas se guardan solo en este ordenador. No se envía nada a ningún sitio.",
+  "start.cards.empty": "Todavía no hay tarjetas recordadas. Conecta una y pulsa “Recordar esta tarjeta”.",
+  "start.pageName": "Inicio"
 }

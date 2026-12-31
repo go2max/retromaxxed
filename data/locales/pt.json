@@ -129,5 +129,9 @@
   "start.older.title": "Colocar outro sistema em um cartão",
   "start.older.text": "Use um sistema diferente do que está no console agora. Ele tem seus próprios passos e seu próprio lugar de cópia de segurança.",
   "start.older.button": "Colocar outro sistema em um cartão",
-  "start.older.hide": "Ocultar este caminho"
+  "start.older.hide": "Ocultar este caminho",
+  "start.cards.title": "Meus cartões",
+  "start.cards.text": "Os cartões que você lembra ficam guardados só neste computador. Nada é enviado para lugar nenhum.",
+  "start.cards.empty": "Nenhum cartão lembrado ainda. Conecte um e pressione “Lembrar deste cartão”.",
+  "start.pageName": "Início"
 }

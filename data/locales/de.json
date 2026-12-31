@@ -129,5 +129,9 @@
   "start.older.title": "Ein anderes System auf eine Karte bringen",
   "start.older.text": "Nutze ein anderes System statt des Systems, das jetzt auf deiner Konsole ist. Es hat eigene Schritte und einen eigenen Sicherungsort.",
   "start.older.button": "Ein anderes System auf eine Karte bringen",
-  "start.older.hide": "Diesen Weg ausblenden"
+  "start.older.hide": "Diesen Weg ausblenden",
+  "start.cards.title": "Meine Karten",
+  "start.cards.text": "Karten, die du dir merkst, werden nur auf diesem Computer gespeichert. Nichts wird irgendwohin gesendet.",
+  "start.cards.empty": "Noch keine Karten gemerkt. Stecke eine ein und drücke „Diese Karte merken“.",
+  "start.pageName": "Start"
 }

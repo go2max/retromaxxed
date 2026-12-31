@@ -136,5 +136,9 @@
   "start.older.title": "Put another system on a card",
   "start.older.text": "Use a different system instead of the one on your handheld now. It has its own steps and its own backup place.",
   "start.older.button": "Put another system on a card",
-  "start.older.hide": "Hide this way"
+  "start.older.hide": "Hide this way",
+  "start.cards.title": "My cards",
+  "start.cards.text": "Cards you remember are kept on this computer only. Nothing is sent anywhere.",
+  "start.cards.empty": "No cards remembered yet. Plug one in, then press “Remember this card”.",
+  "start.pageName": "Start page"
 }

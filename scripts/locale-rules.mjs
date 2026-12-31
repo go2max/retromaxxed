@@ -186,9 +186,11 @@ export function pageReport(pages, texts) {
   for (const page of pages) {
     const keys = Object.keys(en).filter((k) => !k.startsWith('_') && page.prefixes.some((p) => k.startsWith(p)))
     const cell = (code) => `${keys.filter((k) => k in counts[code]).length}/${keys.length}`
+    // A page is "translated" when its files and name key are set, and "partly" when the page list says so (some blocks stay English).
     const translated = page.files.length > 0 && typeof page.nameKey === 'string'
-    lines.push(`| ${page.name} | ${keys.length} | ${cell('es')} | ${cell('pt')} | ${cell('fr')} | ${cell('de')} | ${translated ? 'translated' : 'English'} |`)
-    if (!translated) left.push(page.name)
+    const state = page.state ?? (translated ? 'translated' : 'English')
+    lines.push(`| ${page.name} | ${keys.length} | ${cell('es')} | ${cell('pt')} | ${cell('fr')} | ${cell('de')} | ${state} |`)
+    if (state !== 'translated') left.push(state === 'partly' ? `${page.name} (partly)` : page.name)
   }
   lines.push('', `To do (still English): ${left.join('; ')}.`)
   return lines
