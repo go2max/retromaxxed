@@ -112,17 +112,18 @@ async function collections() {
   if (existsSync(file) && readFileSync(file, 'utf8') !== first) problems.push('same name replaced the file')
   // D: remove, Undo
   await page.getByRole('button', { name: 'Remove Walk list' }).click(); await page.waitForTimeout(1500)
-  // The ledger says how to undo a removal: move the list back from the archive folder. Do that, then compare bytes.
-  const archived = []
-  const walk = (d) => { for (const n of readdirSync(d, { withFileTypes: true })) { const p = join(d, n.name); if (n.isDirectory()) walk(p); else if (n.name.startsWith('Walk list')) archived.push(p) } }
-  walk(sampleCard())
-  if (archived.length !== 1) problems.push('removed list not found in the archive folder')
-  else { renameSync(archived[0], file) }
-  if (!existsSync(file)) problems.push('list not back after moving it back from the archive')
-  else if (readFileSync(file, 'utf8') !== first) problems.push('list bytes differ after moving it back')
+  // Undo in History puts the removed list back, byte for byte
+  await leaveTool()
+  await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(900)
+  const undoRemove = page.getByRole('button', { name: 'Undo Removed collection: Walk list' })
+  if (!(await undoRemove.count())) problems.push('no Undo in History for the removed list')
+  else { await undoRemove.click(); await page.waitForTimeout(500); await page.locator('.confirm button.primary').first().click(); await page.waitForTimeout(1500) }
+  if (!existsSync(file)) problems.push('Undo did not bring the removed list back')
+  else if (readFileSync(file, 'utf8') !== first) problems.push('removed list is not identical after Undo')
+  await openTool('Handheld collections')
   // E: by tag. The sample card has no tags, so the screen must say so and say why Save is grey.
   await page.getByRole('radio', { name: 'A tag' }).check(); await page.waitForTimeout(500)
-  if (await save.isDisabled() && !(await screenText()).includes('Choose a tag that has games.')) problems.push('tag: Save grey with no reason')
+  if (await save.isDisabled() && !(await why())) problems.push('tag: Save grey with no reason')
   report('collections', problems)
 }
 
@@ -292,6 +293,32 @@ async function handheldWifiSaves() {
   }
   report('handheld-wifi-saves', problems)
 }
+async function handheldSettings() {
+  const problems = []
+  // The handheld app goes on the sample card first (the sample is ours; a real card is asked in the app).
+  await openTool('Let this computer connect')
+  await page.getByRole('button', { name: 'Yes, add it' }).click(); await page.waitForTimeout(1500)
+  await leaveTool()
+  const file = join(sampleCard(), 'EASYROMS', 'rk3326-studio', 'settings.conf')
+  const before = existsSync(file) ? readFileSync(file) : null
+  await page.getByRole('tab', { name: 'Handheld', exact: true }).click(); await page.waitForTimeout(1200)
+  await page.getByRole('checkbox', { name: 'Set the brightness at start-up' }).check().catch(() => problems.push('brightness switch not found'))
+  await page.waitForTimeout(300)
+  const sb = page.getByRole('button', { name: 'Save to card', exact: true })
+  await sb.click(); await page.waitForTimeout(150)
+  // The clock question comes first: the walk answers it with the save that sets the clock
+  const clockYes = page.getByRole('button', { name: 'Save and set the clock' })
+  if (await clockYes.count()) { await clockYes.click(); await page.waitForTimeout(1500) }
+  await page.waitForTimeout(2000)
+  const saved = page.getByRole('region', { name: 'Save settings' })
+  if (!existsSync(file)) problems.push('settings file not written')
+  await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(900)
+  const undo = page.getByRole('button', { name: 'Undo Saved handheld settings' })
+  if (!(await undo.count())) problems.push('no History entry with Undo for the settings save')
+  else { await undo.click(); await page.waitForTimeout(500); await page.locator('.confirm button.primary').first().click(); await page.waitForTimeout(1500) }
+  if (before === null ? existsSync(file) : !(existsSync(file) && readFileSync(file).equals(before))) problems.push('Undo did not put the settings file back as it was')
+  report('handheld-settings', problems)
+}
 async function battery() {
   const problems = []
   await openTool('Battery helper')
@@ -316,7 +343,7 @@ async function hotkeyCard() {
   else if (!readFileSync(out, 'utf8').includes('<html')) problems.push('saved file is not a web page')
   report('hotkey-card', problems)
 }
-const modules = [['collections', collections], ['battery', battery], ['hotkey-card', hotkeyCard], ['wifi-file', wifiFile], ['first-start', firstStart], ['ssh-switch', sshSwitch], ['retroachievements', retroachievements], ['wifi-adapters', wifiAdapters], ['wifi-copies', wifiCopies], ['handheld-wifi-saves', handheldWifiSaves]]
+const modules = [['collections', collections], ['battery', battery], ['hotkey-card', hotkeyCard], ['wifi-file', wifiFile], ['first-start', firstStart], ['ssh-switch', sshSwitch], ['retroachievements', retroachievements], ['handheld-settings', handheldSettings], ['wifi-adapters', wifiAdapters], ['wifi-copies', wifiCopies], ['handheld-wifi-saves', handheldWifiSaves]]
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null
 for (const [name, fn] of modules) {
   if (only && !only.includes(name)) continue
