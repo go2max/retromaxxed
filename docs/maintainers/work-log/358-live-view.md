@@ -17,26 +17,19 @@ link or an oversized file, and for an end time more than 10 minutes ahead.
 - `src/core/handheld-screen-live.ts`: `LiveView` (gap, timeout, 10 minutes, rate, black pictures).
 - `src/core/handheld-screen-picture.ts`: optional smaller picture for the live view.
 - `src/main/tools/handheld-wifi-saves.ts`: `live-start`, `live-status`, `live-stop`, `stopLiveView`.
-- `src/renderer/src/tools/handheld-wifi-saves/live-part.tsx`, shown from `screen-part.tsx`.
-- Tests: `test/handheld-screen-live.test.ts`; reader, tool and screen-list tests updated.
-- `data/help/wifi-saves.json`, `docs/maintainers/filling-in.md`.
+- `live-part.tsx` (window), tests in `test/handheld-screen-live.test.ts` and the reader/tool tests.
 
-**Decisions.**
-- One link per view: the script is sent once, each request is one newline.
-- The reader checks the permission on every request, so Stop on the handheld ends the view at the next picture.
-- Pictures stay in memory; "Save the picture shown" writes the one on screen.
+**Decisions.** One link per view. The permission is checked on every request, so Stop on the handheld ends the view.
 
 **Not done, not tested.**
 - Not run on a real handheld; the kernel side is tested against a fake ioctl layer only.
 - Not pressed in the running app; the window part is covered by tool tests, not clicked.
 - No measured rate or game slow-down on a handheld.
 
-**If this breaks, look at** `permission_state` and `serve` in `handheld/screen-reader.py`,
-`sshScreenLink` in `src/core/handheld-screen-reader.ts`, and `LiveView.loop` in `src/core/handheld-screen-live.ts`.
+**If this breaks, look at** `permission_state` in `handheld/screen-reader.py`, `sshScreenLink` in
+`src/core/handheld-screen-reader.ts`, `LiveView.loop` in `src/core/handheld-screen-live.ts`.
 
-**Checks.** tsc, build, the house test list, handheld app tests (except `handheld-tester`). Three tests failed once
-under parallel load and passed alone. The permission screen ran under dash, busybox and bash. A deliberate break of
-the expiry check failed a test; the file was restored.
+**Checks.** tsc, build, house tests, handheld app tests (not `handheld-tester`). Dash, busybox and bash ran the screen.
 
 **PR text (not opened).**
 
@@ -45,4 +38,4 @@ the expiry check failed a test; the file was restored.
 | One picture of the menu and of a running game from a real handheld | Needs a real device (#305) |
 | Live view at a usable rate, numbers written down | Cap of 5 a second tested; measured rate needs a device |
 | Without the start on the handheld, nothing can be seen from outside | Met in tests: no file, the reader refuses before opening the screen |
-| Works on Mac, Windows and Linux | Linux only here (#305) |
+| Works on Mac, Windows and Linux | Linux only (#305) |
