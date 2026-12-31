@@ -139,3 +139,8 @@ export function formatSize(bytes: number, lang: LanguageId): string {
 export function formatDate(date: Date, lang: LanguageId): string {
   return new Intl.DateTimeFormat(intlLocale(lang), { dateStyle: 'medium' }).format(date)
 }
+
+/** A date and time in words, for the language ("1 Jan 2026, 10:00"). */
+export function formatDateTime(date: Date, lang: LanguageId): string {
+  return new Intl.DateTimeFormat(intlLocale(lang), { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}

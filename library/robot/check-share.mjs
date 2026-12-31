@@ -7928,26 +7928,31 @@ function gbaHeader(d) {
 /** The consoles the form offers. The names are the exact dropdown choices in library/issue-template/game.yml. */
 const GAME_CONSOLES = {
 	"Game Boy": {
+		folder: "gb",
 		ext: "gb",
 		maxBytes: 8 * MB,
 		header: gameBoyHeader
 	},
 	"Game Boy Color": {
+		folder: "gbc",
 		ext: "gbc",
 		maxBytes: 8 * MB,
 		header: gameBoyHeader
 	},
 	"Game Boy Advance": {
+		folder: "gba",
 		ext: "gba",
 		maxBytes: 32 * MB,
 		header: gbaHeader
 	},
 	NES: {
+		folder: "nes",
 		ext: "nes",
 		maxBytes: 4 * MB,
 		header: (d) => d.subarray(0, 4).toString("latin1") === "NES"
 	},
 	"Mega Drive": {
+		folder: "megadrive",
 		ext: "md",
 		maxBytes: 8 * MB,
 		header: (d) => d.length >= 260 && d.subarray(256, 260).toString("latin1") === "SEGA"
@@ -8069,7 +8074,7 @@ function gameItemFor(form, bytes, sha256, login, day) {
 		id: sha256.slice(0, 16),
 		kind: "game",
 		title: form.title,
-		console: form.console,
+		console: GAME_CONSOLES[form.console].folder,
 		file: `files/games/${sha256}.${GAME_CONSOLES[form.console].ext}`,
 		size: bytes.length,
 		sha256,

@@ -18,8 +18,8 @@
   {
     "id": "job-community-tools-copy",
     "kind": "job",
-    "title": "How do I copy a community tool to the card?",
-    "also": ["install tool", "add tool", "copy tool", "tools folder", "download tool"],
+    "title": "How do I add a community tool?",
+    "also": ["install tool", "add tool", "tools folder", "download tool"],
     "short": "Check the download, read the whole file, then press Yes, copy it to the card.",
     "body": [
       { "type": "p", "text": "1. Press Check the download on the tool. The app downloads the one fixed version on the list. Nothing is copied yet." },

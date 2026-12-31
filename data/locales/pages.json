@@ -58,10 +58,9 @@
   {
     "id": "backups",
     "name": "Backups on this computer",
-    "prefixes": [
-      "backups."
-    ],
-    "files": []
+    "nameKey": "backups.title",
+    "prefixes": ["backups."],
+    "files": ["src/renderer/src/KeptBackups.tsx"]
   },
   {
     "id": "overview",

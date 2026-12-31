@@ -50,7 +50,7 @@ If a Wi-Fi connection is on, the handheld keeps its Wi-Fi route. The computer's 
 
 ## Connected, but names could not be looked up
 
-Games and updates use names such as github.com. The handheld asks your computer to look them up. The screen tests this too, and says so when it does not work: **Names such as github.com could not be looked up**. The connection is there, but most programs won't reach the internet with it. Turn the sharing switch on your computer off and on again, then choose **Check again**.
+Games and updates use names such as github.com. The handheld asks your computer to look them up. The screen tests this too, and says so when it does not work: "Names such as github.com could not be looked up". The connection is there, but most programs won't reach the internet with it. Turn the sharing switch on your computer off and on again, then choose **Check again**.
 
 ## Which way for which computer
 

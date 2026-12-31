@@ -42,17 +42,17 @@ Settings keeps 6 English-only keys (see below), so 93/99 means all translatable 
 | Section names | 11 | 11/11 | 11/11 | 11/11 | 11/11 | translated |
 | Settings | 99 | 93/99 | 93/99 | 93/99 | 93/99 | translated |
 | Start page | 17 | 17/17 | 17/17 | 17/17 | 17/17 | partly |
-| Backups on this computer | 0 | 0/0 | 0/0 | 0/0 | 0/0 | English |
+| Backups on this computer | 51 | 51/51 | 51/51 | 51/51 | 51/51 | translated |
 | Overview | 0 | 0/0 | 0/0 | 0/0 | 0/0 | English |
 
-To do (still English): Start page (partly); Backups on this computer; Overview.
+To do (still English): Start page (partly); Overview.
 <!-- pages:end -->
 
 ## Still English
 
 - **Start page** (partly moved). Moved: the plug-in intro, Try a sample card, New cards for my handheld, Put another system on a card and its explanations, My cards (heading and empty state). Still English as whole blocks: the Windows and Mac hint (it names system buttons and says the card would be erased), the games-card entry (its sentence holds a help word in the middle, `setup/GamesCardEntry.tsx`), and the steps saved half way (`setup/ResumeSteps.tsx`, it talks about forgotten steps). The "Remember this card" button is still English on the My cards page, so its translated hint names it in translation only until that page moves.
 - **Everything else in the window**: the card pages (Games, Saves, Handheld, Backup, History, Logs, Tools, Hardware,
-  the move and format flows, Help), the card lines in the sidebar, the page for backups on this computer.
+  the move and format flows, Help), the card lines in the sidebar.
 - **Core and main messages**, the handheld scripts, the help pages.
 - **Kept English on purpose** (`data/locales/english-only.json`): the words about erasing or writing a card, and the
   "How much it does" choice. Their keys must not be in the other four files; the test enforces it:
