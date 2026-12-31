@@ -17,6 +17,8 @@ import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import type { ThemeChoice } from '../core/theme'
+import type { LanguageId } from '../core/i18n'
+import type { LanguageInitial } from '../main/language'
 import { findLook, lookProperties } from '../core/looks'
 import type { HelpLevel } from '../core/help-level'
 import type { SafeFilesStatus } from '../main/safe-files-ipc'
@@ -81,6 +83,8 @@ export type MoveProgressEvent =
 // that is removed once the page has taken the same colours inline (settleFirstPaint), so a later change of look is not
 // held back by it.
 const initialTheme = ipcRenderer.sendSync('theme:initial') as ThemeChoice
+// The chosen language and every language's words, read before the page is drawn (#86).
+const initialLanguage = ipcRenderer.sendSync('language:initial') as LanguageInitial
 const firstPaintLook = findLook(initialTheme)
 const firstPaintKey: string | null = firstPaintLook
   ? webFrame.insertCSS(`:root{${lookProperties(firstPaintLook).map(([name, value]) => `${name}:${value};`).join('')}color-scheme:${firstPaintLook.base};}`)
@@ -418,6 +422,11 @@ const api = {
     saveKey: (key: string): Promise<{ ok: boolean; reason?: string; status: SafeFilesStatus }> => ipcRenderer.invoke('safe-files:save-key', key),
     removeKey: (): Promise<SafeFilesStatus> => ipcRenderer.invoke('safe-files:remove-key'),
     openKeyPage: (): Promise<void> => ipcRenderer.invoke('safe-files:open-key-page')
+  },
+  /** The language of the words. English until the person chooses. Saved on this computer. */
+  language: {
+    initial: initialLanguage,
+    set: (lang: LanguageId): Promise<LanguageId> => ipcRenderer.invoke('language:set', lang)
   },
   /** The colour theme: System, Light or Dark. Saved on this computer. */
   theme: {

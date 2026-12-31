@@ -81,6 +81,7 @@ import { moveReading } from './move'
 import { handheldChecking } from './handheld'
 import { cancelAllTools, toolRunsOn, toolsOnCard, toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
+import { applySavedLanguage, registerLanguageHandlers } from './language'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerComputerRegion } from './computer-region'
 import { registerSafeFilesHandlers } from './safe-files-ipc'
@@ -1338,6 +1339,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 })
 
 registerThemeHandlers()
+registerLanguageHandlers()
 registerHelpLevelHandlers()
 registerComputerRegion()
 registerSafeFilesHandlers()
@@ -1627,6 +1629,7 @@ void app.whenReady().then(() => {
   loadHelpLevel()
   // The theme is set before the window exists, so the first paint already uses it.
   applySavedTheme()
+  applySavedLanguage()
   createWindow()
   // An update install never starts while anything is written, read for a check, moved, flashed or planned.
   void startUpdateChecks(updateIsFree)
