@@ -4,7 +4,7 @@ This folder is the whole content of the public library repository. Copy it into 
 
 ## Steps
 
-1. **Create the repository.** On GitHub, make a new public repository, for example `rk3326-library`. Do not add a README there.
+1. **Create the repository.** On GitHub, make a new public repository, for example `retromaxxed-library`. Do not add a README there.
 2. **Copy this folder in.** Copy everything in this `library/` folder to the top of the new repository, so `robot/`, `index.json`, `files/` and the rest sit at the top level. Keep the `.gitkeep` file in `files/`.
 3. **Copy the two templates.**
    - `workflows/share.yml` to `.github/workflows/share.yml`

@@ -11,7 +11,7 @@ needs no GitHub and no VirusTotal:
 It should end with "21 of 21 steps as the rules say." and exit with no error.
 
 1. **Create the public library repository.** On github.com, click **+** (top right), then **New repository**. Name it
-   `rk3326-library`, choose **Public**, do not add a README, and click **Create repository**.
+   `retromaxxed-library`, choose **Public**, do not add a README, and click **Create repository**.
    *Works when:* the repository page opens and shows **Public** next to its name.
 
 2. **Copy the library files in.** Copy everything inside the app's `library/` folder (not the folder itself) to the top of
@@ -28,7 +28,7 @@ It should end with "21 of 21 steps as the rules say." and exit with no error.
    `check-later`. The robot adds `check-later` itself; the forms add the other two.
    *Works when:* the Labels page lists all three.
 
-5. **Create the private record repository.** Click **+**, then **New repository**. Name it `rk3326-library-records`, choose
+5. **Create the private record repository.** Click **+**, then **New repository**. Name it `retromaxxed-library-records`, choose
    **Private**, do not add a README, and create it. Add no one else. This is where the short record of refused and stopped
    submissions is kept, for 12 months (see `library/POLICY.md`).
    *Works when:* the repository page shows **Private**, and only your account is listed under **Settings**, then **Collaborators**.
@@ -56,6 +56,6 @@ It should end with "21 of 21 steps as the rules say." and exit with no error.
    reason as its reply. To stop everything at any time, set `"publishing": false` again and commit.
 
 10. **Set the address in the app and release it.** In the app's code, open `src/core/library-address.ts` and set
-    `LIBRARY_REPO` to `'owner/rk3326-library'`, with your account in place of `owner`. Run the app's checks and build it.
+    `LIBRARY_REPO` to `'owner/retromaxxed-library'`, with your account in place of `owner`. Run the app's checks and build it.
     *Works when:* on the app's Library page, the "Shared saves library" list opens (it may be empty), and the Indie tester
     switch is no longer marked "Not open yet". Then release the app as usual.

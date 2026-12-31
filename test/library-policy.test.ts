@@ -67,3 +67,13 @@ describe('the private record of bad submissions (#302)', () => {
     expect(keptRecords([old], '2026-12-31')).toEqual([])
   })
 })
+
+describe('library names (RetroMaxxed)', () => {
+  it('the guide and the library README use the new repository names', () => {
+    const guide = readFileSync(fileURLToPath(new URL('../docs/maintainers/open-the-library.md', import.meta.url)), 'utf8')
+    expect(guide).toContain('retromaxxed-library')
+    expect(guide).toContain('retromaxxed-library-records')
+    expect(guide).not.toMatch(/rk3326-library/)
+    expect(read('README.md')).not.toMatch(/rk3326-library/)
+  })
+})
