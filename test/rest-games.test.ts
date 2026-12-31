@@ -37,11 +37,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       // The way back writes a temporary file next to the name. One write of it breaks off halfway (with a device error).
       if (harness.halfTemp !== '' && new RegExp(`/\\.${harness.halfTemp.replace('.', '\\.')}\\.[0-9a-f]+\\.tmp$`).test(name)) {
         harness.halfTemp = ''
-        const write = handle.write.bind(handle)
-        handle.write = (async (buf: Buffer, off: number, len: number) => {
-          await write(buf, off, Math.floor(len / 2))
+        const write = handle.write.bind(handle) as (buf: Buffer, off: number, len: number) => Promise<unknown>
+        handle.write = (async (buf: Buffer, off?: number, len?: number) => {
+          await write(buf, off ?? 0, Math.floor((len ?? buf.byteLength) / 2))
           throw Object.assign(new Error('EIO: write broke off halfway'), { code: 'EIO' })
-        }) as typeof handle.write
+        }) as unknown as typeof handle.write
       }
       return handle
     }) as typeof real.open
