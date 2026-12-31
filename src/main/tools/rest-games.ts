@@ -279,7 +279,17 @@ const rest: ToolAction = async (context, args) => {
       const dest = `${restFolder}/${dirId}/${game.name}`
       await mkdir(`${restFolder}/${dirId}`, { recursive: true })
       const sourceSha = await sha256File(`${root}/${game.rel}`, context.signal)
-      await pipeline(createReadStream(`${root}/${game.rel}`, { highWaterMark: 1024 * 1024 }), createWriteStream(dest, { flags: 'wx' }))
+      // The copy is made with 'wx': a file already there is never written over. If this run opened the new file and the
+      // copy then broke off, the half file is removed here. A file this run did not open (EEXIST) is never touched.
+      let opened = false
+      const out = createWriteStream(dest, { flags: 'wx' })
+      out.on('open', () => { opened = true })
+      try {
+        await pipeline(createReadStream(`${root}/${game.rel}`, { highWaterMark: 1024 * 1024 }), out)
+      } catch (copyError) {
+        if (opened) await rm(dest, { force: true }).catch(() => undefined)
+        throw copyError
+      }
       made.push(dest)
       const copySha = await sha256File(dest, context.signal)
       const copyStat = await lstat(dest)
@@ -304,7 +314,12 @@ const rest: ToolAction = async (context, args) => {
   } catch (error) {
     await undoCopies(made)
     if (madeRecordsDir) await rmdir(`${restFolder}/records`).catch(() => undefined)
-    const why = context.signal.aborted || (error as Error).message === 'cancelled' ? 'Cancelled.' : 'A copy on this computer could not be read back the same. The copies were removed.'
+    // A name already in the folder is refused, never written over. Only a real read-back mismatch says so.
+    const why = context.signal.aborted || (error as Error).message === 'cancelled'
+      ? 'Cancelled.'
+      : (error as NodeJS.ErrnoException).code === 'EEXIST'
+        ? 'A file with the same name is already in that folder, so nothing was copied over it. Choose another folder. The copies made in this run were removed.'
+        : 'A copy on this computer could not be read back the same. The copies were removed.'
     return { status: 'failed', message: `${why} Nothing on the card was changed.` }
   }
 
