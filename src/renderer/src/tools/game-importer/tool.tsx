@@ -94,6 +94,8 @@ interface Outcome {
   undoText?: string
   /** The plan for the files that still need a console after a copy, or null. */
   next?: PlanView | null
+  /** After Stop: the consoles already chosen, so they need not be chosen again. */
+  keptChoices?: Record<string, string>
 }
 
 /** Sizes a person reads: KB under 1 MB, MB under 1 GB, GB after that. */
@@ -284,7 +286,7 @@ function Screen({ driveId, run, cancel, progress, openTool, start, startId }: To
     setOutcome(value)
     // Files that still need a console stay on the screen, with their question: answering adds them.
     setPlan(value.next ?? null)
-    setChoices({})
+    setChoices(value.keptChoices ?? {})
     setZipFolders([])
     setAnyway([])
     setOpenTypes({})

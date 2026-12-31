@@ -16,6 +16,12 @@ if (!process.argv[2]) { console.log('Usage: node scripts/walk/add-games.mjs <fix
 const FIX = resolve(process.argv[2])
 
 const results = []
+/** The tool's result screen. "Tools" pressed while it is on screen would go back to the list, so it is pressed only from elsewhere. */
+const showTool = async () => {
+  const tools = page.getByRole('tab', { name: 'Tools', exact: true })
+  if ((await tools.getAttribute('aria-selected')) !== 'true') await tools.click()
+  await page.waitForTimeout(400)
+}
 const pass = (name) => results.push([name, 'pass'])
 const fault = (name, why) => results.push([name, 'FAULT: ' + why])
 
@@ -59,7 +65,7 @@ const fakeOpen = (paths) => app.evaluate(({ dialog }, fp) => { dialog.showOpenDi
 const fakeCancel = () => app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] }) })
 const fakeSave = (p) => app.evaluate(({ dialog }, fp) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: fp }) }, p)
 const openTool = async (title) => {
-  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await showTool()
   await page.locator('li', { has: page.getByText(title, { exact: true }) }).first().locator('button').first().click()
   await page.waitForTimeout(700)
 }
@@ -114,7 +120,8 @@ if (process.env.ONLY === undefined || process.env.ONLY.includes('a')) {
   const bad = []
   if (!t.includes('Game Boy Advance: 3 games')) bad.push('GBA total is not 3 (Mario, Metroid, nested Pokemon)')
   if (!t.includes('Super Nintendo: 1 game')) bad.push('SNES total is not 1')
-  if (!/1 other file is left alone/.test(t)) bad.push('left-out line is not "1 other file is left alone."')
+  if (!/2 other files are left alone/.test(t)) bad.push('left-out line is not "2 other files are left alone." (hidden file, notes.txt)')
+  if (t.includes('Open questions')) bad.push('it asks about a file that is no game')
   if (!t.includes('Add 4 games')) bad.push('button is not "Add 4 games"')
   step('a: folder plan totals and left-out line', bad.join('; ') || null)
   const add = page.getByRole('button', { name: /^Add \d+ games?$/ })
@@ -128,7 +135,7 @@ if (process.env.ONLY === undefined || process.env.ONLY.includes('a')) {
   const extra = card.filter((c) => !want.includes(c))
   step('a: files on the card', [...miss.map((m) => 'missing ' + m), ...extra.map((e) => 'unexpected ' + e)].join('; ') || null)
   step('a: hidden and text files not on the card', [cardHas('gba/.hidden.gba') ? 'hidden copied' : '', card.some((c) => c.endsWith('notes.txt')) ? 'txt copied' : ''].filter(Boolean).join('; ') || null)
-  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await showTool()
   await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
   await waitText('Taken back', 8000)
   const afterUndo = onCard().filter((x) => !before.includes(x))
@@ -141,7 +148,7 @@ const addAndUndo = async (name, want) => {
   await page.getByRole('button', { name: /^Add \d+ games?$/ }).click()
   const got = await waitCard(want)
   step(name + ': on the card', got ? null : 'not on the card: ' + want.filter((w) => !onCard().includes(w)).join(', '))
-  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await showTool()
   await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
   await waitText('Taken back', 8000)
   const left = onCard().filter((x) => !before.includes(x))
@@ -196,7 +203,7 @@ if (process.env.ONLY === undefined || process.env.ONLY.includes('c')) {
   step('c: the card file is not overwritten', now === original ? null : 'card file was changed')
   const tc = await body()
   step('c: said plainly', tc.includes('already on the card, not added') ? null : 'no line saying the file is already on the card')
-  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await showTool()
   await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
   await waitText('Taken back', 8000)
   await gamesTab()
@@ -245,15 +252,13 @@ if (process.env.ONLY === undefined || process.env.ONLY.includes('e')) {
   console.log('--- e after stop: card has ' + JSON.stringify(bigOnCard()) + ' ---')
   await page.screenshot({ path: join(WORK, 'e-stopped.png') })
   // Add again: the same file, now to the end.
-  // A stopped copy leaves its plan behind: the files are dropped again, as a person would.
-  await gamesTab()
-  await dropOn([join(FIX, 'big', BIG)])
+  // The files stay ready after Stop, so nothing has to be dropped again.
   await page.getByRole('button', { name: /^Add \d+ games?$/ }).click()
   const done = await waitCard(['gba/' + BIG], 240000)
   step('e: Add again copies the file', done ? null : 'the file is not on the card after Add again')
   const size = done ? statSync(join(gamesDir(), 'gba', BIG)).size : 0
   step('e: the copy is the whole file', size === 1536 * 1024 * 1024 ? null : 'size ' + size)
-  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await showTool()
   await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
   await waitText('Taken back', 20000)
   step('e: Undo takes the big file back', bigOnCard().length ? 'still there' : null)
@@ -273,7 +278,7 @@ if (process.env.ONLY === undefined || process.env.ONLY.includes('f')) {
   await page.getByRole('button', { name: /^Add \d+ games?$/ }).click()
   await waitCard(['gba/Mario.gba', 'gba/Metroid.gba'])
   step('f1: both are on the card', ['gba/Mario.gba', 'gba/Metroid.gba'].every((w) => onCard().includes(w)) ? null : 'one of the two is missing')
-  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await showTool()
   await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
   await waitText('Taken back', 8000)
   await gamesTab()

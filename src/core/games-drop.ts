@@ -77,6 +77,22 @@ export function consoleForFolderName(folderName: string, consoles: ConsoleInfo[]
   return byName ? byName.folder : null
 }
 
+/** Types that are mostly notes, pictures and programs of the computer, though a console or two uses them as well. */
+const EVERYDAY_TYPES = new Set(['.txt', '.dat', '.conf', '.png', '.exe', '.com', '.bat', '.sh'])
+
+/**
+ * Whether a dropped file can be a game. An everyday type only counts in a folder named for a console that uses it:
+ * otherwise each readme or cover picture in a dropped folder would become a question, or a game of the wrong console.
+ */
+export function isDroppedGame(name: string, folderHint: string | null, foldersForExt: (ext: string) => string[]): boolean {
+  if (/^(readme|license|changelog)(\.|$)/i.test(name)) return false
+  const dot = name.lastIndexOf('.')
+  const ext = dot < 0 ? '' : name.slice(dot).toLowerCase()
+  const folders = foldersForExt(ext)
+  if (folders.length === 0) return false
+  return !EVERYDAY_TYPES.has(ext) || (folderHint !== null && folders.includes(folderHint))
+}
+
 /** What the walk gets from the computer. Implemented with node:fs in the main process, faked in the tests. */
 export interface DropIo {
   /** The kind of a path, read without following a link. Null when it can't be read. */
@@ -115,7 +131,7 @@ export async function walkDrop(
   paths: string[],
   io: DropIo,
   consoles: ConsoleInfo[],
-  usable: (name: string) => boolean
+  usable: (name: string, folderHint: string | null) => boolean
 ): Promise<WalkResult> {
   const files: StagedFile[] = []
   const left = new Map<string, number>()
@@ -131,7 +147,7 @@ export async function walkDrop(
     }
     const why = leftOutName(name)
     if (why) return leave(why)
-    if (!usable(name)) return leave('files no console uses')
+    if (!usable(name, hint)) return leave('files that are not games')
     files.push({ abs, name, folderHint: hint })
   }
 
