@@ -4,6 +4,7 @@
 // Only the open and save dialogs are faked (in the main process). Each run gets its own settings folder.
 import { _electron as electron } from 'playwright-core'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -103,17 +104,23 @@ const writeDisc = (dir, name, frames) => {
 const snapshot = (root, keep = () => true) => Object.fromEntries(listTree(root).filter(keep).map((f) => [f, createHash('sha256').update(readFileSync(join(root, f))).digest('hex')]))
 const sameSnapshot = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-// 1. Join and shrink multi-disc games: one single-disc and one two-disc game, pressed through to the end.
 // The repair ledger only grows (it is the record of what was undone too), so it is left out of the byte check.
 const keep = (f) => !/^EASYROMS\/\.rk3326-studio\//.test(f) && f !== 'EASYROMS/rk3326-studio/repairs.txt'
 const cardFiles = (sd) => snapshot(sd, keep)
-// Each change has its own Undo in History. Undo them newest first, until History has none left.
-const undoEverything = async () => {
+// Each change has its own Undo in History, newest first. Only the changes this check made are undone:
+// the ones already there before it (from earlier checks) stay.
+const historyUndos = async () => {
   await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(800)
-  const undos = await page.locator('button').filter({ hasText: /^Undo$/ }).count()
-  for (let i = 0; i < undos; i++) await undoFromHistory()
+  const n = await page.locator('button').filter({ hasText: /^Undo$/ }).count()
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(300)
+  return n
+}
+const undoEverything = async (base) => {
+  const now = await historyUndos()
   await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(800)
-  return undos
+  for (let i = 0; i < now - base; i++) await undoFromHistory()
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(300)
+  return now - base
 }
 
 // 1. Join and shrink multi-disc games: one single-disc and one two-disc game, pressed through to the end.
@@ -124,6 +131,7 @@ await check('Join and shrink multi-disc games', async () => {
   writeDisc(psx, 'Walk Duo (Disc 1)', 40)
   writeDisc(psx, 'Walk Duo (Disc 2)', 40)
   const before = cardFiles(sd)
+  const base = await historyUndos()
   await openTool('Join and shrink multi-disc games')
   await page.getByRole('button', { name: 'Look for games on several discs or one disc' }).click()
   if (!(await waitText('Make them smaller', 15000))) return 'the look did not offer any game'
@@ -138,7 +146,7 @@ await check('Join and shrink multi-disc games', async () => {
   const list = await body()
   if (!list.includes('Walk Duo') || !list.includes('Walk Solo')) return 'the game list does not show the games'
   await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(300)
-  const n = await undoEverything()
+  const n = await undoEverything(base)
   if (n < 2) return 'History lists ' + n + ' Undo buttons, expected one per change'
   const after = cardFiles(sd)
   if (!sameSnapshot(before, after)) return 'Undo did not give every file back as before: gone ' + Object.keys(before).filter((k) => !(k in after)).join(',') + ' new ' + Object.keys(after).filter((k) => !(k in before)).join(',') + ' changed ' + Object.keys(before).filter((k) => k in after && before[k] !== after[k]).join(',')
@@ -214,6 +222,37 @@ await check('Let games rest', async () => {
   const glNow = readFileSync(join(gba, 'gamelist.xml'), 'utf8')
   if (lines(glNow) !== lines(glBefore)) return 'the game list file has other lines than before'
   if (glNow.split('\n').some((l) => l !== '' && l.trim() === '')) return 'the game list file has a blank line that was not there before'
+  return null
+})
+
+// 3. Unpack zipped games: a made-up zipped PSP game is unpacked, looked at, and Undo gives the card back as it was.
+await check('Unpack zipped games', async () => {
+  const sd = sampleDir()
+  const psp = join(sd, 'EASYROMS', 'psp')
+  mkdirSync(psp, { recursive: true })
+  mkdirSync(join(WORK, 'pack'), { recursive: true })
+  const zip = join(WORK, 'pack', 'Walk Demo.zip')
+  execFileSync('python3', ['-c', `import zipfile;z=zipfile.ZipFile(r'${zip}','w');z.writestr('Walk Demo.iso','ISODATA-0001');z.close()`])
+  writeFileSync(join(psp, 'Walk Demo.zip'), readFileSync(zip))
+  const before = cardFiles(sd)
+  const base = await historyUndos()
+  await openTool('Unpack zipped games')
+  await page.getByRole('button', { name: 'Look for zipped games' }).click(); await page.waitForTimeout(2000)
+  await page.getByRole('button', { name: 'Unpack 1 archive' }).click(); await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Unpack these' }).click()
+  const iso = join(psp, 'Walk Demo.iso')
+  for (let i = 0; i < 60 && !existsSync(iso); i++) await page.waitForTimeout(250)
+  if (!existsSync(iso)) return 'the unpacked file is not on the card'
+  if (readFileSync(iso, 'utf8') !== 'ISODATA-0001') return 'the unpacked file is not the same as in the archive'
+  if (!existsSync(join(psp, 'Walk Demo.zip'))) return 'the original archive was taken away'
+  await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(900)
+  await page.getByRole('button', { name: /^PlayStation Portable/ }).first().click({ timeout: 4000 }).catch(() => {}); await page.waitForTimeout(900)
+  if (!(await body()).includes('Walk Demo')) return 'the game list does not show the unpacked game'
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(300)
+  const n = await undoEverything(base)
+  if (n < 1) return 'History has no Undo for the unpack'
+  if (existsSync(iso)) return 'Undo did not take the unpacked file back'
+  if (!sameSnapshot(before, cardFiles(sd))) return 'Undo did not give the card back as it was'
   return null
 })
 
