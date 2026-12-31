@@ -175,6 +175,52 @@ if (process.env.ONLY === undefined || process.env.ONLY.includes('b')) {
   await addAndUndo('b3 7z, answered', ['gba/game.7z'])
 }
 
+// Case (c): a file already on the card, same name, other content. Nothing is overwritten, and it is said plainly.
+if (process.env.ONLY === undefined || process.env.ONLY.includes('c')) {
+  await gamesTab()
+  const original = 'GAMEDATA folder/gba/Mario.gba\n'
+  await dropOn([join(FIX, 'folder/gba/Mario.gba')], join(FIX, 'folder'))
+  await page.getByRole('button', { name: /^Add \d+ games?$/ }).click()
+  await waitCard(['gba/Mario.gba'])
+  step('c: first copy is on the card', readFileSync(join(gamesDir(), 'gba/Mario.gba'), 'utf8') === original ? null : 'first copy is not there')
+  await gamesTab()
+  await dropOn([join(FIX, 'same/Mario.gba')])
+  await page.waitForTimeout(800)
+  console.log('--- c second drop ---\n' + (await body()).split('Add these games')[1]?.slice(0, 500))
+  await page.screenshot({ path: join(WORK, 'c-plan.png') })
+  const addBtn = page.getByRole('button', { name: /^Add \d+ games?$/ })
+  if (await addBtn.count()) { await addBtn.click(); await page.waitForTimeout(2500) }
+  const now = readFileSync(join(gamesDir(), 'gba/Mario.gba'), 'utf8')
+  step('c: the card file is not overwritten', now === original ? null : 'card file was changed')
+  const tc = await body()
+  step('c: said plainly', tc.includes('already on the card, not added') ? null : 'no line saying the file is already on the card')
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
+  await waitText('Taken back', 8000)
+  await gamesTab()
+}
+
+// Case (d): a .cue with its .bin; a .cue whose .bin is missing.
+if (process.env.ONLY === undefined || process.env.ONLY.includes('d')) {
+  await gamesTab()
+  await dropOn([join(FIX, 'cue/Disc.cue'), join(FIX, 'cue/Disc.bin')])
+  await page.waitForTimeout(800)
+  await answer('.cue', 'PlayStation').catch((e) => step('d1: answer the .cue question', e.message.split('\n')[0]))
+  await page.waitForTimeout(800)
+  console.log('--- d1 after answer ---\n' + (await body()).split('Add these games')[1]?.slice(0, 300))
+  await addAndUndo('d1 cue with its bin', ['psx/Disc.cue', 'psx/Disc.bin'])
+  await gamesTab()
+  await dropOn([join(FIX, 'cuenobin/Lonely.cue')])
+  await page.waitForTimeout(800)
+  await page.locator('summary, button').filter({ hasText: 'Show each file' }).first().click().catch((e) => console.log('show-each-file: ' + e.message.split('\n')[0]))
+  await page.waitForTimeout(500)
+  const t = await body()
+  console.log('--- d2 ---\n' + t.slice(t.indexOf('Add these games'), t.indexOf('Add these games') + 500))
+  step('d2: cue without its bin is said plainly', /bin/i.test(t.slice(t.indexOf('Lonely') - 300, t.indexOf('Lonely') + 300)) ? null : 'no reason about the missing .bin shown')
+  await page.screenshot({ path: join(WORK, 'd2-plan.png') })
+  await gamesTab()
+}
+
 // Closing can hang on this machine: give it 15 seconds, then stop the app's process.
 await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))])
 try { app.process().kill('SIGKILL') } catch {}
