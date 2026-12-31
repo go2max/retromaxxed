@@ -119,7 +119,7 @@ function LanguagePart() {
           <label key={option.id}>
             <input type="radio" name={groupName} value={option.id} checked={lang === option.id} onChange={() => pick(option.id)} />
             <span>{option.name}</span>
-            {(UNCHECKED_LANGUAGES as readonly string[]).includes(option.id) && <small className="muted block">{t('language.unchecked')}</small>}
+            {(UNCHECKED_LANGUAGES as readonly string[]).includes(option.id) && <small className="muted">{t('language.unchecked')}</small>}
           </label>
         ))}
       </fieldset>
