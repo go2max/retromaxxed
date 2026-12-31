@@ -585,6 +585,14 @@ function regionKey(folder: string, titleKey: string, differences: readonly strin
   return JSON.stringify([folder, titleKey, differences])
 }
 
+/**
+ * True when a planned file counts as one game: a file on its own, or the sheet (.cue, .gdi, .m3u) of a set. The tracks
+ * of a set (its .bin files) go with the sheet and are not counted again.
+ */
+export function countsAsGame(item: { group: string | null; name: string }): boolean {
+  return item.group === null || /\.(cue|gdi|m3u)$/i.test(item.name)
+}
+
 export function megabytes(bytes: number): number {
   return Math.ceil(bytes / 1e6)
 }

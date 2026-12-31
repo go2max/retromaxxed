@@ -27,6 +27,7 @@ import {
   folderReason,
   MAX_IMPORT_FILES,
   MAX_SHEET_BYTES,
+  countsAsGame,
   planImport,
   type ImportPlan,
   type IncomingFile,
@@ -284,6 +285,7 @@ function publicPlan(plan: ImportPlan, planId: string, session: Session, zipped: 
       folder: i.folder,
       folderFrom: i.folderFrom,
       folderReason: i.folder ? folderReason(i.folderFrom, extname(i.name).toLowerCase(), consoleName(i.folder)) : null,
+      counts: countsAsGame(i),
       group: i.group,
       to: i.rel,
       warning: i.warning
@@ -667,6 +669,8 @@ const copy: ToolAction = async (context, args) => {
     if (info !== null && info.isFile() && info.size === item.bytes) copiedRels.add(item.rel!)
     else notCopied.push(item.name)
   }
+  // Games, not files: a set (a .cue and its .bin) is one game.
+  const gamesCopied = ready.filter((i) => copiedRels.has(i.rel!) && countsAsGame(i)).length
   const items = ready.map((i) => ({ name: i.name, console: consoleName(i.folder!), to: i.rel! }))
   const copiedItems = ready.filter((i) => copiedRels.has(i.rel!)).map((i) => ({ name: i.name, console: consoleName(i.folder!), to: i.rel! }))
   // Measured saving: the original sizes minus the zips, for zips that are on the card now.
@@ -686,14 +690,14 @@ const copy: ToolAction = async (context, args) => {
   const anywayNote = anywayCopied.length > 0 ? ` ${files(anywayCopied.length)} ${anywayCopied.length === 1 ? 'was' : 'were'} copied although scanners warned. History says how many.` : ''
   if (testAfter === true) startTestsAfter(context, session, ready, copiedRels)
   if (outcome.status === 'done') {
-    lastAdded.set(drive.id, { changeId: outcome.changeId, games: copiedRels.size })
+    lastAdded.set(drive.id, { changeId: outcome.changeId, games: gamesCopied })
     await context.record({ action: 'import', title, items, result: 'done', ...(anywayReason ? { reason: anywayReason } : {}) })
     await dropZips(session)
     // Files that still need a console are kept, so the answer can add them: a new plan holds only those.
     const unclear = now.items.filter((i) => i.status === 'needs-choice')
     const next = unclear.length > 0 ? await keepUnclear(context, session, unclear.map((i) => i.id)) : null
     if (!next) sessions.delete(drive.id)
-    const n = copiedRels.size
+    const n = gamesCopied
     return {
       status: 'done',
       copied: n,
