@@ -1,6 +1,6 @@
 # Copy to .github/workflows/weekly.yml in the library repository. Once a week: every listed save's file is checked
 # against its SHA-256, and every game's source is looked for. Nothing is deleted. A source missing for two weeks
-# in a row is marked in state/sources.json, and a person looks at it.
+# in a row is "source-gone" in index.json (state/sources.json keeps the dates); when it returns, the state goes back.
 name: Library weekly check
 
 on:
@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          git add --all -- state
+          git add --all -- state index.json files
           if git diff --cached --quiet; then
             echo "Nothing to save."
             exit 0

@@ -1,5 +1,5 @@
 # Copy this file to .github/workflows/share.yml in the library repository (see README.md).
-# It runs for a new issue, every 30 minutes, and by hand. Each run works through every open "library-share" issue
+# It runs for a new issue, every 30 minutes, and by hand. Each run works through every open "library-share" and "library-game" issue
 # that has no final answer, oldest first, so a run that was cancelled is picked up by the next one.
 name: Library robot
 
@@ -50,7 +50,10 @@ jobs:
         run: |
           mkdir -p robot-out
           gh api --method GET "repos/${GH_REPO}/issues" -f labels=library-share -f state=open -f sort=created -f direction=asc -f per_page=100 \
-            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login, account: .user.id}]' > robot-out/issues.json
+            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login, account: .user.id}]' > robot-out/shares.json
+          gh api --method GET "repos/${GH_REPO}/issues" -f labels=library-game -f state=open -f sort=created -f direction=asc -f per_page=100 \
+            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login, account: .user.id, kind: "game"}]' > robot-out/games.json
+          jq -s 'add | sort_by(.number)' robot-out/shares.json robot-out/games.json > robot-out/issues.json
 
       # Reads each form and file, and checks them. No key here.
       - name: Read and check the saves (no key)

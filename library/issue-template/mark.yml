@@ -1,0 +1,41 @@
+# Copy to .github/ISSUE_TEMPLATE/mark.yml in the library repository (see docs/maintainers/open-the-library.md).
+# A tester's mark on a game in the library. Read the rules for testers in docs/testers.md first.
+name: Mark a game I tested
+description: Tell the library whether a listed game works on your handheld. Only for games you have played for at least 20 minutes.
+labels: ["library-mark"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please read the rules for testers first (docs/testers.md). One mark counts per account. The maker of a game cannot mark it.
+  - type: input
+    id: game
+    attributes:
+      label: Game id
+      description: The 16 letters and figures shown next to the game in the library list.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      description: Works if it starts and you could play it to the end of a level without a problem. Problem for anything else.
+      options:
+        - Works
+        - Problem
+    validations:
+      required: true
+  - type: input
+    id: handheld
+    attributes:
+      label: Handheld
+      description: The handheld you used, in plain words. Up to 80 letters.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: The system image and version you ran, in plain words. Up to 80 letters.
+    validations:
+      required: true
