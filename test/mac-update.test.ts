@@ -28,8 +28,7 @@ import {
   stageUpdateZip,
   stagingName,
   swapBundles,
-  leftoverStagings,
-  stagingName
+  leftoverStagings
 } from '../src/core/mac-update'
 
 const v = (text: string): Version => {
