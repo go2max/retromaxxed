@@ -41,7 +41,7 @@ export function AppUpdateLine() {
 
   return (
     <div className="update-line">
-      <p className="update-version">Version {view.version} is running.</p>
+      <p className="update-version">Version {view.running} is running.</p>
       <p ref={resultRef} tabIndex={-1} role="status" className="update-result">
         {wordsFor(view, now)}
       </p>
@@ -105,13 +105,13 @@ export function wordsFor(view: UpdateView, now: number): string {
     case 'waiting':
       return 'The app is busy. Try again when it is free.'
     case 'current':
-      return currentWords(view.version, view.checkedAt ?? now, now)
+      return currentWords(view.running, view.checkedAt ?? now, now)
     case 'none-published':
       return `No version has been published yet.${checked}`
     case 'skipped':
       return `Version ${state.version} is skipped. You will see the next one.${checked}`
     case 'available':
-      return `Version ${state.version} is out. You have ${view.version}.${checked}`
+      return `Version ${state.version} is out. You have ${view.running}.${checked}`
     case 'check-failed':
       return [FAILURE_WORDS[state.failure], state.failure === 'limited' ? limitWaitWords(state.resetAt === null ? null : state.resetAt / 1000, now) : 'Try again, or open the page on GitHub.'].join(' ')
     case 'downloading':

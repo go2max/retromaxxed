@@ -137,7 +137,7 @@ describe('the line beside Settings', () => {
   it('says that a version is out, which is all a Mac ever hears', () => {
     expect(settingsSignalWords({ updateReady: false, updateOut: '1.2.0', safeFilesLook: false, failed: false })).toEqual(['Version 1.2.0 is out'])
     expect(settingsSignalWords({ updateReady: true, updateOut: null, safeFilesLook: false, failed: false })).toEqual(['Update ready'])
-    expect(read(join(SRC, 'Settings.tsx'))).toContain("update.kind === 'available' ? update.version : null")
+    expect(read(join(SRC, 'Settings.tsx'))).toContain("view?.kind === 'available' ? view.version : null")
   })
 
   it('says nothing when all is fine, and says a failed read rather than "fine"', () => {

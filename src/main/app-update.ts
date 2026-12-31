@@ -401,7 +401,7 @@ export function openReleasesPage(): Promise<void> {
 export type UpdateView = UpdateState & {
   onStart: boolean
   /** The version this app is, as the app says it. */
-  version: string
+  running: string
   /** When the last check that reached an answer finished, or null. */
   checkedAt: number | null
   /** The last failed check, for Settings. */
@@ -411,7 +411,7 @@ export type UpdateView = UpdateState & {
 const view = (now: UpdateState): UpdateView => ({
   ...now,
   onStart: settings.enabled,
-  version: app.getVersion(),
+  running: app.getVersion(),
   checkedAt,
   lastFailure
 })

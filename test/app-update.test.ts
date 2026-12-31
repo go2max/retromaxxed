@@ -325,7 +325,7 @@ describe('the check, against a fake GitHub', () => {
     await main.testHooks.runCheck(true)
     expect(main.currentView().checkedAt).toEqual(expect.any(Number))
     expect(main.currentView().lastFailure).toBeNull()
-    expect(main.currentView().version).toBe('0.1.0')
+    expect(main.currentView().running).toBe('0.1.0')
   })
 
   it('switched off, the start check sends nothing; Check for updates still works', async () => {
@@ -474,6 +474,13 @@ describe('the check, against a fake GitHub', () => {
         else process.env['APPIMAGE'] = previous
       }
     })
+  })
+
+  it('the window gets both versions: the one that is out, and the one that runs', async () => {
+    main.registerUpdateHandlers()
+    main.testHooks.setFetch(async () => new Response(JSON.stringify({ tag_name: 'v9.9.9', draft: false, prerelease: false, assets: [] })))
+    // Once both had the name "version", and the line said that the running version is out.
+    expect(await hoisted.handlers.get('update:check')!({})).toMatchObject({ kind: 'available', version: '9.9.9', running: '0.1.0' })
   })
 
   it('a check by hand with the start check off leaves the switch off', async () => {
