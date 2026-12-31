@@ -50,7 +50,7 @@ jobs:
         run: |
           mkdir -p robot-out
           gh api --method GET "repos/${GH_REPO}/issues" -f labels=library-share -f state=open -f sort=created -f direction=asc -f per_page=100 \
-            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login}]' > robot-out/issues.json
+            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login, account: .user.id}]' > robot-out/issues.json
 
       # Reads each form and file, and checks them. No key here.
       - name: Read and check the saves (no key)
@@ -64,9 +64,29 @@ jobs:
           VT_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
         run: node robot/check-share.mjs vt
 
+      # Checks out the PRIVATE records repository (its own token, never printed). Only the record file is written there.
+      - name: Check out the private records (no key here)
+        env:
+          RECORDS_TOKEN: ${{ secrets.RECORDS_TOKEN }}
+        run: |
+          if [ -n "$RECORDS_TOKEN" ]; then
+            git clone --depth 1 "https://x-access-token:${RECORDS_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/retromaxxed-library-records.git" "$RUNNER_TEMP/records" >/dev/null 2>&1 || echo "The records repository could not be read."
+          fi
+
       # Publishes, keeps the counts and the queue, and writes the replies to post. No key here.
       - name: Publish and decide the replies (no key)
+        env:
+          LIBRARY_RECORDS_DIR: ${{ runner.temp }}/records
         run: node robot/check-share.mjs finish
+
+      # Saves the record file to the private repository. Nothing is printed.
+      - name: Save the private record
+        env:
+          RECORDS_TOKEN: ${{ secrets.RECORDS_TOKEN }}
+        run: |
+          if [ -n "$RECORDS_TOKEN" ] && [ -f "$RUNNER_TEMP/records/records.json" ]; then
+            cd "$RUNNER_TEMP/records" && git add records.json && (git diff --cached --quiet || (git -c user.name=library-robot -c user.email=library-robot@users.noreply.github.com commit -q -m "Record" && git push -q origin HEAD >/dev/null 2>&1)) || echo "The private record could not be saved."
+          fi
 
       # Commits only the library's own files, then pushes with the token. No force push.
       - name: Save to the repository

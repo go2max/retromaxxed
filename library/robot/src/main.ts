@@ -6,6 +6,7 @@ import {
   REASONS, saveIdentity, saveProblem, sha256, STOPPED_TEXT, verdict, type Code, type Config, type Item,
   type Ledger, type Stats
 } from './check'
+import { keptRecords, makeRecord, type BadRecord, type RecordResult } from './records'
 import {
   admit, buildStatus, holders, move, positions, sentence, serializeStatus, start, type Kind, type Rec, type Status, type StatusFile
 } from './status'
@@ -340,6 +341,10 @@ export function finish(root: string, now: Date, config: Config): void {
   const done: { key: string; number: number; result: Result; rec?: Rec }[] = []
 
   const numbers = readdirSync(out).filter((n) => NUMBER.test(n)).sort((a, b) => Number(a) - Number(b))
+  const issueWho = new Map<number, { login: string; account: number }>()
+  for (const i of readJson<{ number: number; login: string; account?: number }[]>(join(out, 'issues.json'), [])) {
+    issueWho.set(i.number, { login: i.login, account: i.account ?? 0 })
+  }
   for (const key of numbers) {
     const dir = join(out, key)
     const resultFile = join(dir, 'result.json')
@@ -370,6 +375,13 @@ export function finish(root: string, now: Date, config: Config): void {
       // The record keeps its last status; nothing is posted as if it had moved.
     }
     queue[key] = entry
+    if (result.outcome === 'refused' || result.outcome === 'stopped') {
+      try {
+        writeBadRecord(root, Number(key), result, day, issueWho.get(Number(key)))
+      } catch {
+        // The record is for the maintainers; a failure to write it never changes the reply.
+      }
+    }
     done.push({ key, number: Number(key), result, rec: entry.record })
   }
 
@@ -402,6 +414,23 @@ export function finish(root: string, now: Date, config: Config): void {
   writeJson(at('state/queue.json'), queue)
   writeJson(join(out, 'replies.json'), replies)
   writeStatus(root)
+}
+
+/**
+ * The private record of a refused or stopped share (#302). It is written only when LIBRARY_RECORDS_DIR is set: the
+ * workflow checks out the private records repository there with its own token. Nothing is printed and nothing is
+ * written under robot-out/ (that folder is never committed). Only the fields records.ts keeps are written.
+ */
+export function writeBadRecord(root: string, number: number, result: Result, day: string, who: { login: string; account: number } | undefined): void {
+  const dir = process.env.LIBRARY_RECORDS_DIR
+  if (!dir || !who || who.account < 1) return
+  const sha256v = readJson<{ item?: { sha256?: string } }>(join(root, OUT, String(number), 'pending-item.json'), {}).item?.sha256 ?? ''
+  if (!HEX64.test(sha256v)) return
+  const kind: RecordResult = result.outcome === 'stopped' ? 'stopped' : result.code === 'flagged' ? 'malware' : 'refused'
+  const file = join(dir, 'records.json')
+  const list = readJson<{ format: number; records: BadRecord[] }>(file, { format: 1, records: [] })
+  const next = [...list.records, makeRecord({ account: who.account, name: who.login, sha256: sha256v, day, result: kind, reason: REASONS[result.code ?? 'form'] ?? '' })]
+  writeJson(file, { format: 1, records: keptRecords(next, day) })
 }
 
 /** Publishes one clean item. Returns "held" if its save got listed while this was waiting. */

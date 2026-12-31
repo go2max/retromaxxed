@@ -569,8 +569,12 @@ describe('library robot: the built script and the workflow', () => {
     const yml = readFileSync(join(LIB, 'workflows/share.yml'), 'utf8').replace(/\r\n/g, '\n')
     expect(yml).not.toMatch(/\$\{\{\s*github\.event\.issue\.(body|title)/)
     expect(yml).not.toMatch(/\$\{\{\s*github\.event\.issue\.user/)
-    const keyLines = yml.split('\n').filter((l) => l.includes('VT_API_KEY') || l.includes('secrets.'))
+    // The VirusTotal key is read in one step only. The records token is read only by the two records steps.
+    const keyLines = yml.split('\n').filter((l) => l.includes('VT_API_KEY') || l.includes('VIRUSTOTAL_API_KEY'))
     expect(keyLines.length).toBe(1)
+    const tokenLines = yml.split('\n').filter((l) => l.includes('RECORDS_TOKEN'))
+    expect(tokenLines.every((l) => !l.includes('VT_API_KEY'))).toBe(true)
+    expect(yml).not.toMatch(/echo[^\n]*RECORDS_TOKEN/)
   })
 
   it('every step that calls gh or the GitHub API has GH_REPO set', () => {

@@ -7836,6 +7836,46 @@ function finishPublish(index, item) {
 		}
 	};
 }
+const FIELDS = [
+	"account",
+	"name",
+	"sha256",
+	"day",
+	"result",
+	"reason"
+];
+const RESULTS = [
+	"refused",
+	"stopped",
+	"malware"
+];
+const DAY$1 = /^\d{4}-\d{2}-\d{2}$/;
+const HEX64$2 = /^[0-9a-f]{64}$/;
+/** Checks one record and returns only its allowed fields. Throws for anything else, so no extra field is ever kept. */
+function makeRecord(input) {
+	const extra = Object.keys(input).filter((k) => !FIELDS.includes(k));
+	if (extra.length > 0) throw new Error(`This record has a field that is not kept: ${extra.join(", ")}`);
+	const { account, name, sha256, day, result, reason } = input;
+	if (typeof account !== "number" || !Number.isSafeInteger(account) || account < 1) throw new Error("The account number is not right.");
+	if (typeof name !== "string" || name.length < 1 || name.length > 39) throw new Error("The account name is not right.");
+	if (typeof sha256 !== "string" || !HEX64$2.test(sha256)) throw new Error("The checksum is not right.");
+	if (typeof day !== "string" || !DAY$1.test(day)) throw new Error("The day is not right.");
+	if (typeof result !== "string" || !RESULTS.includes(result)) throw new Error("The result is not right.");
+	if (typeof reason !== "string" || reason.length > 300) throw new Error("The reason is not right.");
+	return {
+		account,
+		name,
+		sha256,
+		day,
+		result,
+		reason
+	};
+}
+/** The records still inside the 12 months, for a UTC day (YYYY-MM-DD). Older ones are dropped. */
+function keptRecords(records, today) {
+	const floor = (/* @__PURE__ */ new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10)) - 31536e6)).toISOString().slice(0, 10);
+	return records.filter((r) => r.day >= floor);
+}
 // library/robot/src/status.ts
 const KINDS = [
 	"save",
@@ -8364,6 +8404,11 @@ function finish(root, now, config) {
 	let vtRequests = 0;
 	const done = [];
 	const numbers = readdirSync(out).filter((n) => NUMBER.test(n)).sort((a, b) => Number(a) - Number(b));
+	const issueWho = /* @__PURE__ */ new Map();
+	for (const i of readJson(join(out, "issues.json"), [])) issueWho.set(i.number, {
+		login: i.login,
+		account: i.account ?? 0
+	});
 	for (const key of numbers) {
 		const dir = join(out, key);
 		const resultFile = join(dir, "result.json");
@@ -8401,6 +8446,9 @@ function finish(root, now, config) {
 			entry.record = recordFor(entry.record, result, day, item);
 		} catch {}
 		queue[key] = entry;
+		if (result.outcome === "refused" || result.outcome === "stopped") try {
+			writeBadRecord(root, Number(key), result, day, issueWho.get(Number(key)));
+		} catch {}
 		done.push({
 			key,
 			number: Number(key),
@@ -8438,6 +8486,33 @@ function finish(root, now, config) {
 	writeJson(at("state/queue.json"), queue);
 	writeJson(join(out, "replies.json"), replies);
 	writeStatus(root);
+}
+/**
+* The private record of a refused or stopped share (#302). It is written only when LIBRARY_RECORDS_DIR is set: the
+* workflow checks out the private records repository there with its own token. Nothing is printed and nothing is
+* written under robot-out/ (that folder is never committed). Only the fields records.ts keeps are written.
+*/
+function writeBadRecord(root, number, result, day, who) {
+	const dir = process.env.LIBRARY_RECORDS_DIR;
+	if (!dir || !who || who.account < 1) return;
+	const sha256v = readJson(join(root, OUT, String(number), "pending-item.json"), {}).item?.sha256 ?? "";
+	if (!HEX64.test(sha256v)) return;
+	const kind = result.outcome === "stopped" ? "stopped" : result.code === "flagged" ? "malware" : "refused";
+	const file = join(dir, "records.json");
+	writeJson(file, {
+		format: 1,
+		records: keptRecords([...readJson(file, {
+			format: 1,
+			records: []
+		}).records, makeRecord({
+			account: who.account,
+			name: who.login,
+			sha256: sha256v,
+			day,
+			result: kind,
+			reason: REASONS[result.code ?? "form"] ?? ""
+		})], day)
+	});
 }
 /** Publishes one clean item. Returns "held" if its save got listed while this was waiting. */
 function publishOne(root, dir) {
@@ -8518,4 +8593,4 @@ if (process.argv[1] && /check-share\.mjs$/.test(process.argv[1])) {
 	else if (mode === "status") writeStatus(".");
 	else throw new Error("Use prepare, vt, finish, reply or status.");
 }
-export { finish, prepare, reply, virusTotal, writeStatus };
+export { finish, prepare, reply, virusTotal, writeBadRecord, writeStatus };
