@@ -87,6 +87,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person. The system choice (step 2, buttons, no typed field): the card's board, in "Do it for me" only, when exactly one system lists it as tested | Asked when the board is unknown, when two systems or only untested ones list it, and in "Let me decide" |
 | `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet **Always asked** (replace): no suggestion in either way. |
 | `my-cards/MyCards.tsx` | my-cards | 1 search, 1 text | 238, 416 | Typed by the person | Nothing is filled in yet |
+| `tools/play-together/tool.tsx` | tools | 2 select | 2 | Nothing is filled in. Both the second card and the game start empty, and the person chooses each one | Never filled in: both are chosen by the person |
 | `tools/index.tsx` | tools | 1 text | 120 | Typed by the person | Nothing is filled in yet |
 | `tools/game-picker/tool.tsx` | tools | 1 search, 3 text, 1 number, 2 checkbox | 132, 306, 352, 431, 435, 441, 447 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/tool.tsx` | tools | 1 text | 194 | Typed by the person | Nothing is filled in yet |

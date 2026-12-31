@@ -1,0 +1,21 @@
+.party-tool { display: grid; gap: 1.5rem; max-width: 680px; min-width: 0; }
+.party-block { display: grid; gap: 0.75rem; min-width: 0; padding-top: 1.5rem; border-top: 1px solid var(--line, currentColor); }
+.party-block:first-child { padding-top: 0; border-top: 0; }
+.party-block h3, .party-route h3 { margin: 0; }
+.party-block p { margin: 0; }
+.party-block select { max-width: 100%; }
+.party-result { display: grid; gap: 1rem; }
+.party-checks, .party-games, .party-sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.party-check p { margin: 0; }
+.party-answer { font-weight: 600; }
+.party-ready, .party-not-ready { margin: 0; }
+.party-route { display: grid; gap: 0.5rem; padding-top: 1rem; min-width: 0; }
+.party-route h3 { font-size: 1rem; }
+.party-route h4 { margin: 0 0 0.25rem; }
+.party-route p { margin: 0; }
+.party-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; min-width: 0; }
+.party-sides ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.25rem; }
+.party-sources li { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .party-sides { grid-template-columns: 1fr; }
+}

@@ -57,6 +57,7 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 ## Everyday tasks
 
 - [Find a game](find-games.md) Search and filter the games on your card.
+- [Play together on two handhelds](play-together.md) Check two handhelds can play one game together, and see the steps. Not tried on two handhelds yet.
 - [Use the computer's internet over the USB cable](computer-internet.md) For a handheld with no Wi-Fi. Off by default, and nothing is kept.
 - [Keep copies of your saves on this computer](save-copies.md) Put back an older save if one goes wrong.
 - ["Is this the card called ...?"](card-name-question.md) Answer once, so saves go back to the right card.
