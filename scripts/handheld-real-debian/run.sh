@@ -166,6 +166,9 @@ rm -rf "$CASE"
 
 # ---- 5b. An sshd too old to know Include, imitated: the same root with the Include line and sshd_config.d removed ----
 # This is an imitation. No old Ubuntu was built here; the note says so.
+# Every start here runs with --private-network: the port check must read this container's own ports. Without it, a
+# busy port 22 on the test host (a real sshd on the runner) made the app leave SSH off, which is right for a real
+# handheld, but not what this check tests.
 fresh_copy "$INSTALLED" "$WORK/noinc"
 sed -i '/^Include /d' "$WORK/noinc/etc/ssh/sshd_config"
 sys_sha_start=$(sha256sum "$WORK/noinc/etc/ssh/sshd_config" | cut -d' ' -f1)
@@ -173,8 +176,8 @@ rm -rf "$WORK/noinc/etc/ssh/sshd_config.d"
 snapshot "$WORK/noinc" "$WORK/noinc-start.meta"
 NKEY="$SHIMLOG/noinc-key"; ssh-keygen -q -t ed25519 -N '' -f "$NKEY" -C noinc
 printf 'format=1\nwish=on\nkey=%s\n' "$(cut -d' ' -f1,2 "$NKEY.pub")" > "$WORK/noinc/roms/rk3326-studio/ssh-request.txt"
-run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after"; rc=$?
-run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after"; rc2=$?
+run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after" --private-network; rc=$?
+run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after" --private-network; rc2=$?
 snapshot "$WORK/noinc" "$WORK/noinc-end.meta"
 check "imitated old sshd: the after stage exits 0 twice" test "$rc" = 0 -a "$rc2" = 0
 # Since da2787c, without the Include line our own copy of the SSH service runs. The system's sshd_config is not touched.
@@ -184,13 +187,13 @@ check "imitated old sshd: the system's sshd_config is byte for byte as before" t
 check "imitated old sshd: our own sshd settings have only the key, user ark and password login off" bash -c \
   "grep -qx 'AllowUsers ark' '$NOWN/sshd_config' && grep -qx 'PasswordAuthentication no' '$NOWN/sshd_config' && ! grep -q '^Include' '$NOWN/sshd_config'"
 # Our daemon lives only as long as the container session that started it, so the start and the pid check share one session.
-run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after; p=\$(cat /var/lib/rk3326-studio/sshd/sshd.pid 2>/dev/null); [ -n \"\$p\" ] && kill -0 \"\$p\""; rc4=$?
+run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after; p=\$(cat /var/lib/rk3326-studio/sshd/sshd.pid 2>/dev/null); [ -n \"\$p\" ] && kill -0 \"\$p\"" --private-network; rc4=$?
 check "imitated old sshd: our own sshd is running (its pid is alive, same session as the start)" test "$rc4" = 0
 check "imitated old sshd: the SSH note is written once, not at each start" test \
   "$(grep -c "SSH is on for this computer's key" "$WORK/noinc/roms/rk3326-studio/handheld-changes.txt")" = 1
 # Turning off, then the next start: our copy stops, the system's sshd_config is still the same file.
 printf 'format=1\nwish=off\nkey=%s\n' "$(cut -d' ' -f1,2 "$NKEY.pub")" > "$WORK/noinc/roms/rk3326-studio/ssh-request.txt"
-run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after"; rc3=$?
+run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after" --private-network; rc3=$?
 check "imitated old sshd: turning off exits 0" test "$rc3" = 0
 check "imitated old sshd: turning off removes our settings and key line" bash -c \
   "test ! -e '$NOWN/sshd_config' && ! grep -q 'rk3326' '$WORK/noinc/home/ark/.ssh/authorized_keys' 2>/dev/null"
@@ -219,9 +222,9 @@ CHECKS=$((CHECKS + SSHPASS))
 # file SSH leaves on the card, and it is named here), and then removing the app must put back the start (before install).
 snapshot "$SSHROOT" "$WORK/ssh-after-off.meta"
 # The card files the SSH switch and the start-up run write are the only differences allowed (the answer to the desktop
-# app, the request, the change notes, and the Wi-Fi check written at each start).
+# app, the request, the change notes, the Wi-Fi check and the emulator list written at each start, with its cache).
 check "SSH off leaves the root as it was after install, except the card's SSH and start-up notes" \
-  bash -c 'diff "$1" "$2" | grep "^[<>]" | grep -Ev "roms/rk3326-studio/(ssh-answer|ssh-request|handheld-changes|wifi-check)\.txt" | grep -q . && exit 1; exit 0' _ \
+  bash -c 'diff "$1" "$2" | grep "^[<>]" | grep -Ev "roms/rk3326-studio/(ssh-answer|ssh-request|handheld-changes|wifi-check|state/emulators|state/emulators-cache)\.txt" | grep -q . && exit 1; exit 0' _ \
   "$WORK/after-install.meta" "$WORK/ssh-after-off.meta"
 systemd-nspawn -q -D "$SSHROOT" --register=no --keep-unit \
   --bind-ro="$SHIM:/usr/local/sbin/systemctl" --bind="$SHIMLOG:/rk3326-shimlog" \
@@ -347,12 +350,13 @@ check "remove puts the whole root back (same paths, owners, rights, sizes and co
 
 # ---- 8. Read-only games card (its own image; skipped with a reason where exFAT cannot be mounted) ----
 RO_OUT="$WORK/readonly-case.txt"
-bash "$HERE/readonly-case.sh" "$ROOT" "$APP" "$WORK/readonly" > "$RO_OUT" 2>&1; ro_rc=$?
+bash "$HERE/readonly-case.sh" "$ROOT" "$WORK/app/full.sh" "$APP" "$WORK/readonly" > "$RO_OUT" 2>&1; ro_rc=$?
 while IFS= read -r line; do
   case "$line" in
     PASS*) log "PASS  read-only card: ${line#PASS  }" ;;
     FAIL*) log "FAIL  read-only card: ${line#FAIL  }"; FAILS=$((FAILS + 1)) ;;
     SKIP*) log "SKIP  read-only card: ${line#SKIP  }" ;;
+    NOTE*) log "NOTE  read-only card: ${line#NOTE  }" ;;
   esac
 done < "$RO_OUT"
 [ "$ro_rc" = 0 ] || { log "FAIL  read-only card: the case script exited $ro_rc"; FAILS=$((FAILS + 1)); }
