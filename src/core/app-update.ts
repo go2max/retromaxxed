@@ -90,9 +90,11 @@ export function readUpdateSettings(raw: unknown): AppUpdateSettings {
 }
 
 /** Why a request was refused. The person sees a plain line for each. */
-export type DownloadProblem = 'not-https' | 'host' | 'redirects' | 'too-large' | 'http' | 'not-found' | 'stalled'
+export type DownloadProblem = 'not-https' | 'host' | 'redirects' | 'too-large' | 'http' | 'not-found' | 'stalled' | 'limited' | 'github' | 'offline'
 
 export class DownloadRefused extends Error {
+  /** For 'limited': the GitHub reset time in seconds since 1970, or null when the answer had none. */
+  reset: number | null = null
   constructor(readonly problem: DownloadProblem) {
     super(problem)
   }
@@ -120,6 +122,15 @@ export async function readChecked(
     const response = await fetchFn(url, { redirect: 'error', credentials: 'omit', signal: controller.signal })
     if (response.status >= 300 && response.status < 400) throw new DownloadRefused('redirects')
     if (response.status === 404) throw new DownloadRefused('not-found')
+    if (response.status === 403 || response.status === 429) {
+      if (response.status === 429 || response.headers.get('x-ratelimit-remaining') === '0') {
+        const limited = new DownloadRefused('limited')
+        const reset = Number(response.headers.get('x-ratelimit-reset') ?? NaN)
+        limited.reset = Number.isFinite(reset) ? reset : null
+        throw limited
+      }
+    }
+    if (response.status >= 500) throw new DownloadRefused('github')
     if (response.status !== 200 || !response.body) throw new DownloadRefused('http')
     const declared = Number(response.headers.get('content-length') ?? NaN)
     if (Number.isFinite(declared) && declared > limits.maxBytes) throw new DownloadRefused('too-large')
@@ -129,7 +140,8 @@ export async function readChecked(
     if (controller.signal.aborted) throw new DownloadRefused('stalled')
     // Electron rejects a refused redirect with a message that names it.
     if (error instanceof Error && /redirect/i.test(error.message)) throw new DownloadRefused('redirects')
-    throw new DownloadRefused('http')
+    // Any other failure to reach the server: no connection, DNS, or a dropped line.
+    throw new DownloadRefused('offline')
   } finally {
     clearTimeout(overall)
   }
@@ -202,12 +214,6 @@ export function checkedWords(at: number, nowMs: number): string {
 }
 
 /** The HTTP answer's usable parts, for choosing a failure. */
-export function failureFromAnswer(status: number, remaining: string | null): CheckFailure {
-  if ((status === 403 || status === 429) && remaining === '0') return 'limited'
-  if (status === 429) return 'limited'
-  if (status >= 500) return 'github'
-  return 'unreadable'
-}
 
 /** The line's sentence for a finished check. The running version is always named. */
 export function currentWords(version: string, checkedAt: number, nowMs: number): string {

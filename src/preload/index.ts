@@ -438,7 +438,15 @@ const api = {
     skip: (version: string): Promise<UpdateView> => ipcRenderer.invoke('update:skip', version),
     restart: (): Promise<UpdateView> => ipcRenderer.invoke('update:restart'),
     installOnClose: (): Promise<UpdateView> => ipcRenderer.invoke('update:install-on-close'),
-    openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
+    openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page'),
+    /** The main process says when the state changes. Returns a function that removes this listener. */
+    onChanged: (listener: (next: UpdateView) => void): (() => void) => {
+      const handler = (_event: unknown, next: UpdateView) => listener(next)
+      ipcRenderer.on('update:changed', handler)
+      return () => {
+        ipcRenderer.removeListener('update:changed', handler)
+      }
+    }
   },
   /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */
   settingsPlace: {
