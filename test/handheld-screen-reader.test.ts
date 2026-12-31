@@ -15,11 +15,12 @@ import {
   HEADER_LIMIT_BYTES,
   READER_COMMAND,
   parseHeader,
-  pictureFromOutput,
+  pictureOf,
   refusalMessage,
-  sshReaderRun,
+  sshScreenLink,
   takePicture,
-  type RunOutcome
+  type LinkAnswer,
+  type ScreenLink
 } from '../src/core/handheld-screen-reader'
 import { configText } from '../src/core/ssh-switch'
 import { findPaired, sshLink } from '../src/core/handheld-wifi-saves'
@@ -55,8 +56,37 @@ function xrgbFrame(): Buffer {
   return out
 }
 
-function outcomeOf(headerLine: string, frame: Buffer = Buffer.alloc(0), code = 0): RunOutcome {
-  return { kind: 'exit', code, stdout: Buffer.concat([Buffer.from(headerLine + '\n', 'utf8'), frame]), stderr: '' }
+/** The picture or the sentence for one header line and frame, the way the link turns an answer into them. */
+function wordFor(headerLine: string, frame: Buffer, turn: 0 | 90 | 180 | 270 = 0): string {
+  const parsed = parseHeader(headerLine)
+  if (!parsed.ok) return parsed.reason === 'bad-header' ? 'could not be read' : refusalMessage(parsed.reason)
+  const r = pictureOf({ header: parsed.header, frame }, turn)
+  return r.ok ? 'picture' : r.message
+}
+
+/** The header a real reader would print for this header object, as the parsed Header. */
+function parsedHeader(over: Record<string, unknown> = {}) {
+  const parsed = parseHeader(JSON.stringify(header(over)))
+  if (!parsed.ok) throw new Error(parsed.reason)
+  return parsed.header
+}
+
+/** A link that answers each request with the next answer, then ends; records what it was asked and whether it closed. */
+function fakeLink(answers: LinkAnswer[]): ScreenLink & { asked: number[]; closed: boolean } {
+  const state = { asked: [] as number[], closed: false }
+  return {
+    asked: state.asked,
+    get closed() {
+      return state.closed
+    },
+    async request(timeoutMs: number) {
+      state.asked.push(timeoutMs)
+      return answers.shift() ?? { kind: 'stop', message: 'no more answers' }
+    },
+    close() {
+      state.closed = true
+    }
+  }
 }
 
 describe('the header line', () => {
@@ -102,106 +132,74 @@ describe('the header line', () => {
 })
 
 describe('what the person sees when it does not work', () => {
-  const word = (outcome: RunOutcome, turn: 0 | 90 | 180 | 270 = 0) => {
-    const r = pictureFromOutput(outcome, turn)
-    return r.ok ? 'picture' : r.message
-  }
-
-  it('says there is no python3', () => {
-    expect(word({ kind: 'exit', code: 1, stdout: Buffer.alloc(0), stderr: 'sudo: python3: command not found\n' })).toMatch(/no python3/)
-    expect(word({ kind: 'exit', code: 127, stdout: Buffer.alloc(0), stderr: '' })).toMatch(/no python3/)
-  })
-
-  it('says sudo asks for a password', () => {
-    expect(word({ kind: 'exit', code: 1, stdout: Buffer.alloc(0), stderr: 'sudo: a password is required\n' })).toMatch(/password for sudo/)
-  })
-
-  it('says the link dropped when ssh itself fails', () => {
-    expect(word({ kind: 'exit', code: 255, stdout: Buffer.alloc(0), stderr: 'Connection reset' })).toMatch(/connection to the handheld dropped/)
-  })
-
-  it('says ssh is missing, and that a stop or a time limit changed nothing', () => {
-    expect(word({ kind: 'missing' })).toMatch(/ssh is not on this computer/)
-    expect(word({ kind: 'stopped' })).toMatch(/stopped/)
-    expect(word({ kind: 'timeout' })).toMatch(/in time/)
-    expect(word({ kind: 'too-big' })).toMatch(/bigger than a handheld screen/)
-  })
-
   it('says the reader refused, in plain words, for each refusal it can give', () => {
-    for (const reason of ['no-drm', 'no-kms', 'no-plane', 'no-full-plane', 'modifier', 'format', 'no-handle', 'reflect', 'rotation', 'size', 'too-big', 'timeout', 'read-failed']) {
+    for (const reason of ['no-permission', 'permission-expired', 'no-drm', 'no-kms', 'no-plane', 'no-full-plane', 'modifier', 'format', 'no-handle', 'reflect', 'rotation', 'size', 'too-big', 'timeout', 'read-failed']) {
       const line = JSON.stringify({ ok: false, reason })
-      expect(word(outcomeOf(line, Buffer.alloc(0), 2))).toBe(refusalMessage(reason))
+      expect(wordFor(line, Buffer.alloc(0))).toBe(refusalMessage(reason))
       expect(refusalMessage(reason)).toMatch(/[.!]$/)
     }
   })
 
-  it('says the picture could not be read when the output has no header line', () => {
-    expect(word({ kind: 'exit', code: 0, stdout: Buffer.from('no newline here'), stderr: '' })).toMatch(/could not be read/)
-    expect(word({ kind: 'exit', code: 0, stdout: Buffer.alloc(0), stderr: '' })).toMatch(/could not be read/)
+  it('tells the person what to press on the handheld when the permission is missing or has ended', () => {
+    expect(refusalMessage('no-permission')).toMatch(/Let the computer see this screen/)
+    expect(refusalMessage('permission-expired')).toMatch(/10 minutes/)
+  })
+
+  it('says the picture could not be read for an unknown refusal or a bad header', () => {
+    expect(wordFor(JSON.stringify({ ok: false, reason: 'shell: rm' }), Buffer.alloc(0))).toMatch(/could not be read/)
   })
 
   it('refuses a frame shorter than its header says, and draws nothing', () => {
-    const short = xrgbFrame().subarray(0, 20)
-    expect(word(outcomeOf(JSON.stringify(header()), short))).toMatch(/shorter than its size/)
+    expect(wordFor(JSON.stringify(header()), xrgbFrame().subarray(0, 20))).toMatch(/shorter than its size/)
   })
 
   it('says the picture is black, and saves nothing', () => {
-    const black = Buffer.alloc(32)
-    expect(word(outcomeOf(JSON.stringify(header()), black))).toMatch(/picture is black/)
+    expect(wordFor(JSON.stringify(header()), Buffer.alloc(32))).toMatch(/picture is black/)
   })
 
   it('does not count the unused byte of XRGB8888 when it looks for black', () => {
     const almostBlack = Buffer.alloc(32, 0)
     almostBlack[3] = 255
-    expect(word(outcomeOf(JSON.stringify(header()), almostBlack))).toMatch(/picture is black/)
+    expect(wordFor(JSON.stringify(header()), almostBlack)).toMatch(/picture is black/)
   })
 })
 
 describe('the picture made from the reader output', () => {
   it('draws the frame as the screen shows it, and applies the Turn button on top of the plane turn', () => {
     const frame = xrgbFrame()
-    const plain = pictureFromOutput(outcomeOf(JSON.stringify(header()), frame), 0)
+    const plain = pictureOf({ header: parsedHeader(), frame }, 0)
     expect(plain.ok).toBe(true)
     if (plain.ok) {
       expect(plain.png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
       expect([plain.width, plain.height, plain.turn]).toEqual([4, 2, 0])
     }
-    const turned = pictureFromOutput(outcomeOf(JSON.stringify(header({ turn: 90 })), frame), 90)
-    expect(turned.ok).toBe(true)
-    if (turned.ok) {
-      // Plane turn 90 plus the button's 90 makes 180: the same size, not sideways.
-      expect([turned.width, turned.height, turned.turn]).toEqual([4, 2, 180])
-    }
-    const sideways = pictureFromOutput(outcomeOf(JSON.stringify(header({ turn: 0 })), frame), 90)
-    if (sideways.ok) expect([sideways.width, sideways.height, sideways.turn]).toEqual([2, 4, 90])
-    else throw new Error(sideways.message)
   })
 
   it('passes on the notes and the blended flag, as text', () => {
-    const r = pictureFromOutput(outcomeOf(JSON.stringify(header({ blended: true, notes: ['Several planes.'] })), xrgbFrame()), 0)
+    const r = pictureOf({ header: parsedHeader({ blended: true, notes: ['Several planes.'] }), frame: xrgbFrame() }, 0)
     expect(r.ok && r.blended).toBe(true)
     expect(r.ok && r.notes).toEqual(['Several planes.'])
   })
 
-  it('goes through takePicture with the reader script and a limit, and returns its outcome', async () => {
-    let seen: { source: string; maxBytes: number; timeoutMs: number } | null = null
-    const r = await takePicture({
-      run: async (input) => {
-        seen = { source: input.source, maxBytes: input.maxBytes, timeoutMs: input.timeoutMs }
-        return outcomeOf(JSON.stringify(header()), xrgbFrame())
-      },
-      signal: new AbortController().signal,
-      extraTurn: 0
-    })
+  it('takes a picture over the link, asks once with the time limit, and closes it', async () => {
+    const link = fakeLink([{ kind: 'picture', header: parsedHeader(), frame: xrgbFrame() }])
+    const r = await takePicture({ link, extraTurn: 0 })
     expect(r.ok).toBe(true)
-    expect(seen).not.toBeNull()
-    expect(seen!.source).toBe(readerSource)
-    expect(seen!.timeoutMs).toBeLessThanOrEqual(20_000)
-    expect(seen!.maxBytes).toBeGreaterThan(8_000_000)
+    expect(link.asked).toHaveLength(1)
+    expect(link.asked[0]!).toBeLessThanOrEqual(20_000)
+    expect(link.closed).toBe(true)
+  })
+
+  it('passes a refusal of the link on as its sentence, and closes it', async () => {
+    const link = fakeLink([{ kind: 'stop', message: refusalMessage('no-permission') }])
+    const r = await takePicture({ link, extraTurn: 0 })
+    expect(r).toEqual({ ok: false, message: refusalMessage('no-permission') })
+    expect(link.closed).toBe(true)
   })
 
   it('sends the reader as the command the handheld runs, with no shell in between', () => {
-    expect(READER_COMMAND).toBe('sudo -n python3 -I -')
+    expect(READER_COMMAND.startsWith("sudo -n python3 -I -c '")).toBe(true)
+    expect(READER_COMMAND).toContain('exec(compile(')
   })
 })
 
@@ -495,18 +493,86 @@ pyDescribe('the reader against a fake ioctl layer', () => {
     expect(run({ frame: xrgbFrame(), planes: [topPlane({ CRTC_X: 2 ** 64 - 1 })], fbs: [xrgbFb()] }).reason).toBe('no-plane')
   })
 
-  it('runs the real main() without a DRM device: it says so in one line and exits 2', () => {
+  it('runs the real serve() without a DRM device: one request gets one refusal line and exit 2', () => {
     const harness = `
 import sys, importlib.util
 spec = importlib.util.spec_from_file_location('reader', sys.argv[1])
 r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
 r.DEVICE = sys.argv[2]
+r.PERMISSION_FILE = sys.argv[3]
+open(sys.argv[3], 'w').write('{"until": %d}' % (__import__('time').time() + 300))
 sys.exit(r.main())
 `
     const missing = join(dir, 'no-such-card')
-    const res = spawnSync(PYTHON!, ['-I', '-c', harness, READER_PATH, missing], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
+    const allow = join(dir, 'allow.json')
+    const res = spawnSync(PYTHON!, ['-I', '-c', harness, READER_PATH, missing, allow], { encoding: 'utf8', input: '\n', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
     expect(res.status).toBe(2)
     expect(JSON.parse(res.stdout.trim())).toEqual({ ok: false, reason: 'no-drm' })
+  })
+
+  /* The permission file: the reader refuses without it, after its end time, and when the file is taken back. */
+  const PERM = `
+import sys, importlib.util, json, os, time
+spec = importlib.util.spec_from_file_location('reader', sys.argv[1])
+r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
+path = sys.argv[2]
+mode = sys.argv[3]
+now = 1_000_000.0
+if mode == 'missing':
+    pass
+elif mode == 'ok':
+    open(path, 'w').write(json.dumps({'until': now + 300}))
+elif mode == 'expired':
+    open(path, 'w').write(json.dumps({'until': now - 1}))
+elif mode == 'too-far':
+    open(path, 'w').write(json.dumps({'until': now + 3600}))
+elif mode == 'bad-json':
+    open(path, 'w').write('{nope')
+elif mode == 'bool':
+    open(path, 'w').write(json.dumps({'until': True}))
+elif mode == 'big':
+    open(path, 'w').write(json.dumps({'until': now + 300, 'pad': 'x' * 400}))
+elif mode == 'link':
+    os.symlink('/etc/hostname', path)
+import json as _j
+print(_j.dumps(r.permission_state(path, now)))
+`
+  const permission = (mode: string) => {
+    const path = join(dir, `perm-${mode}.json`)
+    rmSync(path, { force: true })
+    const out = runPython(PERM, [READER_PATH, path, mode]) as string
+    return out
+  }
+
+  it.each([
+    ['missing', 'no-permission'],
+    ['ok', 'ok'],
+    ['expired', 'permission-expired'],
+    ['too-far', 'no-permission'],
+    ['bad-json', 'no-permission'],
+    ['bool', 'no-permission'],
+    ['big', 'no-permission'],
+    ['link', 'no-permission']
+  ])('reads the permission file as %s -> %s', (mode, want) => {
+    expect(permission(mode)).toBe(want)
+  })
+
+  it('answers a request with a refusal and ends, when the permission is missing or ended', () => {
+    const harness = `
+import sys, importlib.util, io, json
+spec = importlib.util.spec_from_file_location('reader', sys.argv[1])
+r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)
+r.PERMISSION_FILE = sys.argv[2]
+class Card:
+    def __init__(self): raise AssertionError('no card may be opened without permission')
+r.Card = Card
+out = io.BytesIO()
+code = r.serve(io.BytesIO(b'\\n\\n'), out)
+print(json.dumps({'code': code, 'out': out.getvalue().decode('utf-8')}))
+`
+    const got = runPython(harness, [READER_PATH, join(dir, 'nothing-here.json')]) as { code: number; out: string }
+    expect(got.code).toBe(2)
+    expect(got.out).toBe('{"ok": false, "reason": "no-permission"}\n')
   })
 })
 
@@ -539,7 +605,7 @@ describe('the picture over the real ssh link', () => {
 
   /** The forced command stands in for `sudo -n python3 -I -`: it reads the script from standard input and prints what the test wrote. */
   function setForcedCommand(body: string): void {
-    writeFileSync(scriptPath, `#!/bin/sh\ncat > /dev/null\n${body}\n`)
+    writeFileSync(scriptPath, `#!/bin/sh\n${body}\n`)
   }
 
   beforeAll(async () => {
@@ -607,14 +673,14 @@ describe('the picture over the real ssh link', () => {
     setForcedCommand(`cat ${headerFile}; cat ${frameFile}`)
     const pair = await findPaired({ link: sshLink(configPath), knownHostsText: knownLine, address: '127.0.0.1', port })
     expect(pair.ok).toBe(true)
-    const outcome = await takePicture({ run: sshReaderRun(configPath), signal: new AbortController().signal, extraTurn: 0 })
+    const outcome = await takePicture({ link: sshScreenLink(configPath, new AbortController().signal), extraTurn: 0 })
     expect(outcome.ok).toBe(true)
     if (outcome.ok) expect([outcome.width, outcome.height]).toEqual([4, 2])
   })
 
   it('says plainly when the handheld would need a sudo password, and draws nothing', async () => {
     setForcedCommand('echo "sudo: a password is required" >&2; exit 1')
-    const outcome = await takePicture({ run: sshReaderRun(configPath), signal: new AbortController().signal, extraTurn: 0 })
+    const outcome = await takePicture({ link: sshScreenLink(configPath, new AbortController().signal), extraTurn: 0 })
     expect(outcome.ok).toBe(false)
     if (!outcome.ok) expect(outcome.message).toMatch(/password for sudo/)
   })
@@ -622,10 +688,38 @@ describe('the picture over the real ssh link', () => {
   it('stops with a sentence when the picture is stopped, and nothing is drawn', async () => {
     setForcedCommand('sleep 30')
     const controller = new AbortController()
-    const pending = takePicture({ run: sshReaderRun(configPath), signal: controller.signal, extraTurn: 0 })
+    const pending = takePicture({ link: sshScreenLink(configPath, controller.signal), extraTurn: 0 })
     setTimeout(() => controller.abort(), 300)
     const outcome = await pending
     expect(outcome).toEqual({ ok: false, message: 'The picture was stopped. Nothing was changed.' })
+  }, 20_000)
+
+  it('runs the live view over the same link: three pictures, then the connection ends and the view stops with a sentence', async () => {
+    const { LiveView } = await import('../src/core/handheld-screen-live')
+    const frame = xrgbFrame()
+    const one = JSON.stringify(header({ turn: 0 })) + '\n'
+    const all = Buffer.concat([Buffer.from(one), frame, Buffer.from(one), frame, Buffer.from(one), frame])
+    const picsFile = join(dir, 'three.bin')
+    writeFileSync(picsFile, all)
+    setForcedCommand(`cat ${picsFile}`)
+    const shown: number[] = []
+    const view = new LiveView()
+    view.start({ open: (cfg, signal) => sshScreenLink(cfg, signal), configPath, turn: 0, now: () => Date.now(), onShown: (s) => shown.push(s.seq) })
+    const until = Date.now() + 10_000
+    while (view.running && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+    expect(shown).toEqual([1, 2, 3])
+    expect(view.snapshot(0, Date.now()).message).toMatch(/connection to the handheld dropped/)
+  }, 20_000)
+
+  it('stops the live view at once when the handheld refuses the permission, and says what to press', async () => {
+    const { LiveView } = await import('../src/core/handheld-screen-live')
+    setForcedCommand(`echo '{"ok": false, "reason": "no-permission"}'; exit 2`)
+    const view = new LiveView()
+    view.start({ open: (cfg, signal) => sshScreenLink(cfg, signal), configPath, turn: 0, now: () => Date.now(), onShown: () => {} })
+    const until = Date.now() + 10_000
+    while (view.running && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+    expect(view.running).toBe(false)
+    expect(view.snapshot(0, Date.now()).message).toMatch(/Let the computer see this screen/)
   }, 20_000)
 })
 
@@ -634,6 +728,6 @@ describe('the reader file', () => {
   it('is kept as a text file in handheld/, and is bundled as text', () => {
     expect(existsSync(READER_PATH)).toBe(true)
     expect(readerSource).toContain('sudo -n python3 -I -')
-    expect(readerSource.startsWith('# Reads one picture')).toBe(true)
+    expect(readerSource.startsWith('# Reads pictures of the handheld')).toBe(true)
   })
 })

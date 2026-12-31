@@ -1,7 +1,10 @@
-# Reads one picture of the handheld's screen from the display driver (DRM/KMS). Issue #358.
-# Runs as root on the handheld, sent over the app's SSH link on standard input: sudo -n python3 -I -
-# Standard library only. Changes nothing: no mode set, no DRM master, no writes to the card.
-# Output: one JSON line (the header), then the raw frame bytes. On a refusal: one JSON line with "ok": false, exit 2.
+# Reads pictures of the handheld's screen from the display driver (DRM/KMS). Issue #358.
+# Runs as root on the handheld, sent over the app's SSH link. The link sends this file's byte count on the first line,
+# then the file itself; the command is: sudo -n python3 -I -c '...' (see READER_COMMAND in src/core/handheld-screen-reader.ts).
+# Then every request is one newline on standard input, and each one gets one answer: a JSON header line, then the raw
+# frame bytes (header "bytes" long). The loop ends at end of input or at the first refusal (one JSON line, "ok": false).
+# Nothing is read unless the handheld's own person allowed it: the app writes PERMISSION_FILE with an end time
+# (10 minutes), and /dev/shm is cleared at a restart. Standard library only. Changes nothing on the card.
 # Struct sizes and ioctl numbers come from the kernel's uapi headers (drm.h, drm_mode.h). Kernel 4.4 has no GETFB2:
 # the reader then falls back to GETFB and says so in the header.
 import ctypes
@@ -9,12 +12,17 @@ import fcntl
 import json
 import mmap
 import os
+import stat
+import time
 import signal
 import struct
 import sys
 
 DEVICE = '/dev/dri/card0'
 TIME_LIMIT_S = 5
+PERMISSION_FILE = '/dev/shm/rk3326-studio-screen-allow'
+PERMISSION_MAX_BYTES = 200
+PERMISSION_SECONDS = 600
 MAX_FRAME_BYTES = 8400000
 ERRNO_NO_IOCTL = (25, 22, 2)  # ENOTTY, EINVAL, ENOENT: the kernel has no such ioctl
 
@@ -299,9 +307,46 @@ def read_picture(card):
     return header, frame
 
 
-def _fail(code):
-    sys.stdout.buffer.write((json.dumps({'ok': False, 'reason': code}) + '\n').encode('ascii'))
-    sys.stdout.buffer.flush()
+def permission_state(path=None, now=None):
+    """'ok', or 'no-permission' (no file, not a plain small file, or taken back by Stop), or 'permission-expired'.
+    The file holds {"until": <seconds since 1970>}. A file that asks for more than the app's 10 minutes is refused."""
+    path = PERMISSION_FILE if path is None else path
+    now = time.time() if now is None else now
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return 'no-permission'
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > PERMISSION_MAX_BYTES:
+            return 'no-permission'
+        data = os.read(fd, PERMISSION_MAX_BYTES + 1)
+    except OSError:
+        return 'no-permission'
+    finally:
+        os.close(fd)
+    try:
+        value = json.loads(data.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return 'no-permission'
+    until = value.get('until') if isinstance(value, dict) else None
+    if isinstance(until, bool) or not isinstance(until, (int, float)):
+        return 'no-permission'
+    if now >= until:
+        return 'permission-expired'
+    if until - now > PERMISSION_SECONDS + 5:
+        return 'no-permission'
+    return 'ok'
+
+
+def _send(out, obj, frame=b''):
+    out.write((json.dumps(obj) + '\n').encode('utf-8'))
+    out.write(frame)
+    out.flush()
+
+
+def _fail(out, code):
+    _send(out, {'ok': False, 'reason': code})
     return 2
 
 
@@ -313,32 +358,54 @@ def _late(signum, frame):
     raise _Late()
 
 
-def main():
+def _answer(card, out):
+    """One request, already allowed: one picture. Returns 0 when it was sent, or the exit code for a refusal."""
     signal.signal(signal.SIGALRM, _late)
     signal.alarm(TIME_LIMIT_S)
     try:
-        card = Card()
-    except OSError:
-        signal.alarm(0)
-        return _fail('no-drm')
-    try:
         header, frame = read_picture(card)
-        signal.alarm(0)
     except Refused as refusal:
-        signal.alarm(0)
-        return _fail(refusal.code)
+        return _fail(out, refusal.code)
     except _Late:
-        return _fail('timeout')
+        return _fail(out, 'timeout')
     except OSError:
-        signal.alarm(0)
-        return _fail('read-failed')
+        return _fail(out, 'read-failed')
     finally:
         signal.alarm(0)
-        card.close()
-    sys.stdout.buffer.write((json.dumps(header) + '\n').encode('utf-8'))
-    sys.stdout.buffer.write(frame)
-    sys.stdout.buffer.flush()
+    header['bytes'] = len(frame)
+    _send(out, header, frame)
     return 0
+
+
+def serve(inp, out):
+    """Answers one request per newline until the input ends or a request is refused."""
+    card = None
+    try:
+        while True:
+            request = inp.readline(16)
+            if not request:
+                return 0
+            if request != b'\n':
+                return _fail(out, 'bad-request')
+            # The person's permission comes first: nothing is opened or read without it.
+            state = permission_state()
+            if state != 'ok':
+                return _fail(out, state)
+            if card is None:
+                try:
+                    card = Card()
+                except OSError:
+                    return _fail(out, 'no-drm')
+            code = _answer(card, out)
+            if code != 0:
+                return code
+    finally:
+        if card is not None:
+            card.close()
+
+
+def main():
+    return serve(sys.stdin.buffer, sys.stdout.buffer)
 
 
 if __name__ == '__main__':

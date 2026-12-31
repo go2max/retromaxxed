@@ -46,7 +46,8 @@ import {
   type WriteLink
 } from '../../core/handheld-wifi-compare'
 import { loadIndex, locked, storeDirs } from '../../core/handheld-wifi-saves'
-import { sshReaderRun, takePicture, type ReaderRun } from '../../core/handheld-screen-reader'
+import { sshScreenLink, takePicture, type OpenScreenLink } from '../../core/handheld-screen-reader'
+import { LIVE_STOPPED, liveView, type LiveShown } from '../../core/handheld-screen-live'
 import type { Turn } from '../../core/handheld-screen-picture'
 
 export const TITLE = 'Saves and games over Wi-Fi'
@@ -65,8 +66,8 @@ export interface WifiSavesEnv {
   writes?(configPath: string): WriteLink
   /** The games link for a config file. The real one runs ssh; tests pass a fake. Optional: the real one is used when absent. */
   games?(configPath: string): GameLink
-  /** The screen reader's link for a config file (Take a picture). The real one runs ssh; tests pass a fake. Optional. */
-  screen?(configPath: string): ReaderRun
+  /** The screen reader's link for a config file (Take a picture, live view). The real one runs ssh; tests pass a fake. Optional. */
+  screen?: OpenScreenLink
   now(): Date
 }
 
@@ -232,16 +233,27 @@ let lastPicture: { png: Buffer; createdAt: number } | null = null
 let pictureRunning = false
 const TURN_STEPS: readonly number[] = [0, 90, 180, 270]
 
-async function screenTake(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+function turnArg(args: unknown): Turn | null {
   const extra = typeof args === 'object' && args !== null ? (args as { turn?: unknown }).turn : 0
-  if (typeof extra !== 'number' || !TURN_STEPS.includes(extra)) return { status: 'refused', message: 'Turn the picture by quarter turns only.' }
-  if (pictureRunning) return { status: 'refused', message: 'A picture is already being taken.' }
+  return typeof extra === 'number' && TURN_STEPS.includes(extra) ? (extra as Turn) : null
+}
+
+/** The last picture is kept for "Save as PNG" (ten minutes). Each live picture replaces it. */
+function keepPicture(png: Buffer, now: number): void {
+  lastPicture = { png, createdAt: now }
+}
+
+async function screenTake(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+  const turn = turnArg(args)
+  if (turn === null) return { status: 'refused', message: 'Turn the picture by quarter turns only.' }
+  if (pictureRunning || liveView.running) return { status: 'refused', message: 'A picture is already being taken, or the live view is on.' }
   const paired = await pairedHandheld(context, env, undefined)
   if (!paired.ok) return { status: 'stop', message: paired.message }
   pictureRunning = true
   let out
   try {
-    out = await takePicture({ run: (env.screen ?? sshReaderRun)(paired.configPath), signal: context.signal, extraTurn: extra as Turn })
+    const link = (env.screen ?? sshScreenLink)(paired.configPath, context.signal)
+    out = await takePicture({ link, extraTurn: turn })
   } catch {
     out = { ok: false as const, message: 'The picture stopped on this computer. Nothing was changed.' }
   } finally {
@@ -251,8 +263,53 @@ async function screenTake(context: ToolContext, env: WifiSavesEnv, args: unknown
     lastPicture = null
     return { status: 'stop', message: out.message }
   }
-  lastPicture = { png: out.png, createdAt: env.now().getTime() }
+  keepPicture(out.png, env.now().getTime())
   return { status: 'picture', png: out.png.toString('base64'), width: out.width, height: out.height, turn: out.turn, blended: out.blended, notes: out.notes }
+}
+
+/** Starts the live view: the same reader, one open link, one picture at a time. The window polls `live-status`. */
+async function liveStart(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+  const turn = turnArg(args)
+  if (turn === null) return { status: 'refused', message: 'Turn the picture by quarter turns only.' }
+  if (pictureRunning || liveView.running) return { status: 'refused', message: 'A picture is already being taken, or the live view is on.' }
+  const paired = await pairedHandheld(context, env, undefined)
+  if (!paired.ok) return { status: 'stop', message: paired.message }
+  const started = liveView.start({
+    open: env.screen ?? sshScreenLink,
+    configPath: paired.configPath,
+    turn,
+    now: () => env.now().getTime(),
+    onShown: (shown: LiveShown) => keepPicture(shown.png, env.now().getTime())
+  })
+  return started ? { status: 'started' } : { status: 'refused', message: 'The live view is already on.' }
+}
+
+async function liveStatus(env: WifiSavesEnv, args: unknown): Promise<unknown> {
+  const since = typeof args === 'object' && args !== null ? (args as { since?: unknown }).since : 0
+  const seen = typeof since === 'number' && Number.isSafeInteger(since) && since >= 0 ? since : 0
+  const snap = liveView.snapshot(seen, env.now().getTime())
+  const shown = snap.shown
+  return {
+    status: 'live',
+    running: snap.running,
+    message: snap.message,
+    note: snap.note,
+    count: snap.count,
+    rate: snap.rate,
+    remainingSeconds: Math.ceil(snap.remainingMs / 1000),
+    seq: snap.seq,
+    picture: shown ? { seq: shown.seq, png: shown.png.toString('base64'), width: shown.width, height: shown.height, notes: shown.notes, blended: shown.blended } : null
+  }
+}
+
+/** Stops the live view, if it is on. Called by the window on Stop, when it closes, and when the app quits. */
+export function stopLiveView(): void {
+  liveView.stop()
+}
+
+function stopLivePicture(): { status: 'stopped'; message: string } {
+  liveView.stop()
+  return { status: 'stopped', message: LIVE_STOPPED }
 }
 
 /** Writes the last picture where the person chooses. The window never gets a path. */
@@ -511,6 +568,9 @@ export function wifiActions(env: WifiSavesEnv): Record<string, ToolAction> & { s
     'compare-undo': (context, args) => compareUndoAction(context, env, args),
     'compare-list': (context) => compareWritesAction(context),
     'screen-take': (context, args) => screenTake(context, env, args),
+    'live-start': (context, args) => liveStart(context, env, args),
+    'live-status': (context, args) => liveStatus(env, args),
+    'live-stop': () => Promise.resolve(stopLivePicture()),
     'screen-save': (context) => screenSave(context, env),
     ...sendActions(env)
   }

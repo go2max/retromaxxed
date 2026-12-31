@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ToolScreenProps } from '../index'
+import LivePart from './live-part'
 
 /** What "screen-take" returns when a picture was taken. The picture is PNG bytes, shown only; nothing is kept here. */
 interface Picture {
@@ -106,6 +107,8 @@ export default function ScreenPart({ run }: ToolScreenProps) {
           </div>
         </section>
       )}
+
+      <LivePart run={run} />
 
       {message && (
         <p role="alert" className="callout">
