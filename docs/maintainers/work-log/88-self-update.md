@@ -32,3 +32,38 @@
 - The check: `doCheck` in `src/main/app-update.ts`. The rules: `src/core/app-update.ts`.
 - Nothing installs: `onAppQuit` and `restartNow` (busy?), and `updateIsFree()` in `src/main/index.ts`.
 - Release: `scripts/check-update-files.mjs` and the "Gather the release files" step.
+
+## Mac copy updates itself (added with the coordinator's notes)
+
+### What it does
+- Mac copy in an Applications folder that can be written: the same flow as installed Windows. Download only after the press, SHA-512 and size from latest-mac.yml, unpack with ditto, check one .app (bundle id, version, no links out, codesign --verify --deep --strict), install on Restart now or on close while free.
+- Swap: the running .app moves to `.RetroMaxxed.app.previous` (hidden, same folder), the new one takes its place; any error moves the old one back. The hidden copy is removed at the next start of the new version (`macStartup`).
+- Not in Applications (Downloads, disk image, /AppTranslocation/): a line with **Move to Applications** (after a press; `app.moveToApplicationsFolder`, conflict handler asks before replacing) and **Not now** (saved in `mac-update.json`; Settings keeps the line).
+- Intel copy on an Apple chip (`app.runningUnderARM64Translation`): the same-version Apple chip zip, one press, then Restart now. Never the other way.
+
+### Files
+- `src/core/mac-update.ts`: rules, manifest, zip pick, bundle check, swap, the download-and-check pipeline (tools and transport injected).
+- `src/main/mac-update.ts`: Electron wiring, the `Updater` for the Mac copy, the chip, Move to Applications, the relaunch helper.
+- `src/main/app-update.ts`: the hooks only (darwin in startUpdateChecks, `mac` in the view, handler registration).
+- `src/renderer/src/AppUpdateLine.tsx`, `src/preload/index.ts`: the two lines and the four calls.
+- `scripts/check-mac-update.mjs`: the real Mac run (two signed bundles, a local source, steps a to e). Step in `.github/workflows/mac-disk.yml`.
+- `test/mac-update.test.ts`: rules, the bundle check, the swap with interruptions, the download with a fake source.
+
+### Decisions and why
+- Equal version is allowed only for Intel-on-Apple-chip to the Apple chip copy; the window's own update rule (newer only) is unchanged.
+- The relaunch after Restart now is a small `sh` helper that waits for this process id, then runs `open` on the same path. No name matching.
+- latest-mac.yml comes from `releases/latest/download/`, read with the project's https transport (redirects followed only to GitHub's file hosts).
+- The Mac copy's downloads use `stageUpdateZip` in core, not `runDownload` (that one is for system images).
+
+### Not done or not tested
+- Not run on a real Mac here (this is a Linux container). scripts/check-mac-update.mjs has not run anywhere yet.
+- Electron's `moveToApplicationsFolder` from a translocated path: not verified. Electron's docs do not say. If it does not move the copy, the line says to drag it by hand. Check on a Mac.
+- Whether macOS refuses the swap under App Management: not seen. The message names the setting; it is not tested.
+- The start page: the lines are in the Settings update block only (AppUpdateLine). A separate start-page line was not built.
+- The reason for a failed install is kept in memory and shown only where the window reads `mac.problem`.
+- Quarantine: nothing is removed or changed. Whether the downloaded zip carries a quarantine mark is not checked here; the Mac run has not run yet.
+
+### If this breaks, look at
+- The swap and its rollback: `swapBundles` in `src/core/mac-update.ts`; the start cleanup: `macStartup` in `src/main/mac-update.ts`.
+- Nothing downloads: `fetchManifestFrom` and `stageUpdateZip`; the manifest URL is `MANIFEST_URL` in `src/main/mac-update.ts`.
+- The line does not show: `macView()` and `placeProblem` in `src/core/mac-update.ts`.
