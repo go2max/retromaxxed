@@ -57,12 +57,41 @@ Not tested: a full build (needs `go2`), and a real handheld. Timing values are n
 
 ## 2. Quick search results grouped by console (issue #166)
 
-Not done. `es-search-by-console.patch` was not written.
+File: `es-search-by-console.patch` (applies on its own and together with `es-hold-to-slide.patch`, in either order)
 
-The quick search (`SystemView::showQuickSearch`) only sets a text filter on the all-games list. The results are the normal game list, sorted as usual. Grouping them by console with a heading needs more than a few lines:
+Before: Y in the console list opens quick search. The result is one flat list of games from every console, sorted as usual. Nothing shows how many matches each console has, and there is no way to pick one console.
 
-- headings have to be rows that the cursor skips;
-- the list views (`BasicGameListView`, `GridGameListView`, and the base class `ISimpleGameListView`) would each need to draw and skip them;
-- the gamelist's sort and filter order would need to group by system.
+After: Y, then type. The next screen lists only the consoles that have a match, each with its count, such as `Super Nintendo (4)`.
+- `All games (N)` opens the flat list, as before.
+- A console row opens that console's own list, filtered by the same text.
+- If nothing matches: `Nothing found for "text"`, then `Search again` and `Show all games`.
 
-That is more than the "small change" limit set for this work, so it was left for a decision by the owner.
+Files changed:
+- `es-app/src/SearchByConsole.h` (new): the counts, the total, which consoles have a match, and the next match with wrap-around. No SDL or GUI types.
+- `es-app/src/views/SystemView.cpp` and `.h`: quick search now leads to that screen. The counts use the same filter the list uses.
+- `docs/maintainers/upstream/tests/search-by-console-test.cpp` (new): a standalone test of the grouping rules.
+
+### How it was tested
+
+- `search-by-console-test.cpp`: standalone, all checks pass. Break check: a stepper that does not skip empty consoles makes five checks fail.
+- `SystemView.cpp` and `GuiTextEditPopupKeyboard.cpp` pass a syntax check (`g++ -fsyntax-only`, against the Ubuntu 24.04 packages for SDL2, FreeType, cURL, RapidJSON, pugixml and the rest) on the base with both patches applied.
+- Both patches apply with `git apply` to a clean export of `189b9f8`, in either order.
+
+### Not tested
+
+- The whole program was not built or linked. It needs the `go2` library, which is only on the handheld.
+- Nothing has run on a real handheld, with any theme, or with several thousand games. Speed is not measured.
+- The new screen was read against the code, not pressed on a screen.
+- Running a search resets each console's own filters (genre, players and so on), the same way the all-games search already does. Not checked by a player.
+
+### Not done from the issue
+
+- Sections with headings inside one list. The screen uses one row per console instead, because headings would need changes in every list view (see the #121 note).
+- Shoulder buttons jump between consoles. In this screen they move 6 rows, which is the menu's existing behaviour.
+- Opening search from inside a console with that console selected.
+- Remembering the search and console when a game is launched and the player comes back.
+
+### Words the owner could post upstream (we have posted nothing)
+
+> Quick search (Y in the system list) now lists only the consoles that have a match, each with its count, such as "Super Nintendo (4)". Choosing a console opens its results; "All games" opens the flat list as before. When nothing matches, it says so and offers "Search again" and "Show all games". Patch: `docs/maintainers/upstream/es-search-by-console.patch` in go2max/rk3326-studio, against 189b9f8. Not tried on a real handheld yet.
+

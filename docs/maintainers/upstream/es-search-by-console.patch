@@ -1,0 +1,185 @@
+diff --git a/es-app/src/SearchByConsole.h b/es-app/src/SearchByConsole.h
+new file mode 100644
+index 0000000..6c71feb
+--- /dev/null
++++ b/es-app/src/SearchByConsole.h
+@@ -0,0 +1,52 @@
++#pragma once
++#ifndef ES_APP_SEARCH_BY_CONSOLE_H
++#define ES_APP_SEARCH_BY_CONSOLE_H
++
++// Grouping rules for quick search results by console (issue #166).
++// Counts are one per console, in the order the consoles are listed.
++// No SDL, no GUI types, no SystemData: it can be tested on its own.
++
++#include <cstddef>
++#include <vector>
++
++namespace SearchByConsole
++{
++	// Sum of all matches, across every console.
++	inline int totalMatches(const std::vector<int>& counts)
++	{
++		int total = 0;
++		for (int c : counts)
++			total += c;
++		return total;
++	}
++
++	// Positions of the consoles that have at least one match, in their own order.
++	inline std::vector<size_t> consolesWithMatches(const std::vector<int>& counts)
++	{
++		std::vector<size_t> result;
++		for (size_t i = 0; i < counts.size(); i++)
++			if (counts[i] > 0)
++				result.push_back(i);
++		return result;
++	}
++
++	// The next console with a match after `current` (dir = 1) or before it (dir = -1),
++	// wrapping at the ends. Consoles with no match are skipped. Returns -1 if none has a match.
++	inline int stepConsole(const std::vector<int>& counts, int current, int dir)
++	{
++		const int n = (int)counts.size();
++		if (n == 0)
++			return -1;
++		const int step = dir < 0 ? -1 : 1;
++		int i = current;
++		for (int tries = 0; tries < n; tries++)
++		{
++			i = (i + step + n) % n;
++			if (counts[(size_t)i] > 0)
++				return i;
++		}
++		return -1;
++	}
++}
++
++#endif // ES_APP_SEARCH_BY_CONSOLE_H
+diff --git a/es-app/src/views/SystemView.cpp b/es-app/src/views/SystemView.cpp
+index 3c1f569..673f7d3 100644
+--- a/es-app/src/views/SystemView.cpp
++++ b/es-app/src/views/SystemView.cpp
+@@ -16,6 +16,7 @@
+ #include <random>
+ #include "guis/GuiTextEditPopupKeyboard.h"
+ #include "guis/GuiTextEditPopup.h"
++#include "SearchByConsole.h"
+ 
+ // buffer values for scrolling velocity (left, stopped, right)
+ const int logoBuffersLeft[] = { -5, -2, -1 };
+@@ -331,21 +332,31 @@ void SystemView::goToSystem(SystemData* system, bool animate)
+ 		finishAnimation(0);
+ }
+ 
++// Opens the all-games list filtered by the text, as quick search always did (empty text = no filter).
++static void openSearchList(SystemData* sys, const std::string& text)
++{
++	auto index = sys->getIndex(true);
++
++	index->resetFilters();
++	index->setTextFilter(text);
++
++	ViewController::get()->reloadGameListView(sys);
++	ViewController::get()->goToGameList(sys, false);
++}
++
++// Closes a popup, then runs `next`. The popup is deleted on the UI thread, not inside its own input.
++static void closeThen(Window* window, GuiComponent* popup, const std::function<void()>& next)
++{
++	window->removeGui(popup);
++	window->postToUiThread([popup, next](Window*) { delete popup; next(); });
++}
++
+ void SystemView::showQuickSearch()
+ {
+ 	SystemData* all = SystemData::getSystem("all");
+ 	if (all != nullptr)
+ 	{
+-		auto updateVal = [this, all](const std::string& newVal)
+-		{
+-			auto index = all->getIndex(true);
+-
+-			index->resetFilters();
+-			index->setTextFilter(newVal);
+-
+-			ViewController::get()->reloadGameListView(all);
+-			ViewController::get()->goToGameList(all, false);
+-		};
++		auto updateVal = [this](const std::string& newVal) { showSearchResults(newVal); };
+ 
+ 		//if (Settings::getInstance()->getBool("UseOSK"))
+ 			mWindow->pushGui(new GuiTextEditPopupKeyboard(mWindow, _("QUICK SEARCH"), "", updateVal, false));
+@@ -354,6 +365,60 @@ void SystemView::showQuickSearch()
+ 	}
+ }
+ 
++// Shows the consoles that have a match, with their counts. Each row opens that console's own list.
++void SystemView::showSearchResults(const std::string& text)
++{
++	SystemData* all = SystemData::getSystem("all");
++	if (all == nullptr)
++		return;
++
++	// Count the matches in every console the same way the all-games list filters them.
++	std::vector<SystemData*> systems;
++	std::vector<int> counts;
++	for (auto system : SystemData::sSystemVector)
++	{
++		if (system == all || system->isCollection())
++			continue;
++
++		auto index = system->getIndex(true);
++		index->resetFilters();
++		index->setTextFilter(text);
++
++		int count = 0;
++		for (FileData* game : system->getRootFolder()->getFilesRecursive(GAME))
++			if (index->showFile(game))
++				count++;
++
++		index->resetFilters();
++		systems.push_back(system);
++		counts.push_back(count);
++	}
++
++	const int total = SearchByConsole::totalMatches(counts);
++	GuiSettings* picker = new GuiSettings(mWindow, _("QUICK SEARCH"));
++	Window* window = mWindow;
++
++	if (total == 0)
++	{
++		picker->addEntry(_("NOTHING FOUND FOR") + " \"" + text + "\"");
++		picker->addEntry(_("SEARCH AGAIN"), false, [this, window, picker] { closeThen(window, picker, [this] { showQuickSearch(); }); });
++		picker->addEntry(_("SHOW ALL GAMES"), false, [window, picker, all] { closeThen(window, picker, [all] { openSearchList(all, ""); }); });
++	}
++	else
++	{
++		picker->addEntry(_("ALL GAMES") + " (" + std::to_string(total) + ")", true, [window, picker, all, text] { closeThen(window, picker, [all, text] { openSearchList(all, text); }); });
++
++		for (size_t i : SearchByConsole::consolesWithMatches(counts))
++		{
++			SystemData* sys = systems[i];
++			std::string label = sys->getFullName() + " (" + std::to_string(counts[i]) + ")";
++			picker->addEntry(label, true, [window, picker, sys, text] { closeThen(window, picker, [sys, text] { openSearchList(sys, text); }); });
++		}
++	}
++
++	mWindow->pushGui(picker);
++}
++
+ bool SystemView::input(InputConfig* config, Input input)
+ {
+ 	if(input.value != 0)
+diff --git a/es-app/src/views/SystemView.h b/es-app/src/views/SystemView.h
+index c0c889b..bd5c588 100644
+--- a/es-app/src/views/SystemView.h
++++ b/es-app/src/views/SystemView.h
+@@ -80,6 +80,7 @@ private:
+ 	void	 updateExtras(const std::function<void(GuiComponent*)>& func);
+ 	void	 clearEntries();
+ 	void	 showQuickSearch();
++	void	 showSearchResults(const std::string& text);
+ 
+ 	virtual void onScreenSaverActivate() override;
+ 	virtual void onScreenSaverDeactivate() override;
