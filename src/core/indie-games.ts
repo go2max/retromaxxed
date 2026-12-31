@@ -212,3 +212,22 @@ export function weeklyActions(f: WeeklyFacts): WeeklyAction[] {
 export function indieTestersOpen(repo: string): boolean {
   return repo !== ''
 }
+
+/* ---------- Weekly source check: marked after two weeks in a row, never deleted ---------- */
+
+export const SOURCE_GONE_WEEKS_TO_MARK = 2
+
+/** Per game: how many weeks in a row its source has been missing. */
+export type SourceMisses = Record<string, number>
+
+/**
+ * One weekly run. `gone` lists the games whose source could not be found this week. A game is marked once its source
+ * has been missing for two weeks in a row; a source that comes back clears the count. Nothing is deleted here.
+ */
+export function nextSourceMisses(prev: SourceMisses, gone: readonly string[], present: readonly string[]): { misses: SourceMisses; marked: string[] } {
+  const misses: SourceMisses = {}
+  for (const id of gone) misses[id] = (prev[id] ?? 0) + 1
+  for (const id of present) if (misses[id] !== undefined) delete misses[id]
+  const marked = Object.keys(misses).filter((id) => misses[id]! >= SOURCE_GONE_WEEKS_TO_MARK).sort()
+  return { misses, marked }
+}

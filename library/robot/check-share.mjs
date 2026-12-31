@@ -8588,9 +8588,28 @@ if (process.argv[1] && /check-share\.mjs$/.test(process.argv[1])) {
 	const now = /* @__PURE__ */ new Date();
 	if (mode === "prepare") await prepare(".", now);
 	else if (mode === "vt") await virusTotal(".", config, fetch, void 0, now);
+	else if (mode === "weekly") weekly(".");
 	else if (mode === "finish") finish(".", now, config);
 	else if (mode === "reply") await reply(".", postToGitHub);
 	else if (mode === "status") writeStatus(".");
 	else throw new Error("Use prepare, vt, finish, reply or status.");
 }
-export { finish, prepare, reply, virusTotal, writeBadRecord, writeStatus };
+/**
+* The weekly check (#302). Files: every listed save's file must still match its SHA-256; a mismatch is only reported
+* in state/weekly.json for a person. Sources: none is listed yet, so the list is empty until games are accepted.
+* Writes only state/weekly.json. Nothing is deleted.
+*/
+function weekly(root) {
+	const index = readJson(join(root, "index.json"), { items: [] });
+	const badFiles = [];
+	for (const item of index.items) {
+		const file = join(root, item.path);
+		if (!existsSync(file) || sha256(readFileSync(file)) !== item.sha256) badFiles.push(item.id);
+	}
+	writeJson(join(root, "state", "weekly.json"), {
+		format: 1,
+		badFiles,
+		checkedItems: index.items.length
+	});
+}
+export { finish, prepare, reply, virusTotal, weekly, writeBadRecord, writeStatus };

@@ -157,3 +157,17 @@ describe('indie games: the weekly check', () => {
     expect(weeklyActions({ ...clean, reportsFromDifferentPlayers: 1 })).toEqual(['keep'])
   })
 })
+
+import { nextSourceMisses } from '../src/core/indie-games'
+
+describe('indie games: the weekly source check', () => {
+  it('marks a source only after two weeks in a row, and clears when it comes back', () => {
+    const w1 = nextSourceMisses({}, ['a'], ['b'])
+    expect(w1.marked).toEqual([])
+    const w2 = nextSourceMisses(w1.misses, ['a'], ['b'])
+    expect(w2.marked).toEqual(['a'])
+    const back = nextSourceMisses(w2.misses, [], ['a', 'b'])
+    expect(back.misses).toEqual({})
+    expect(back.marked).toEqual([])
+  })
+})
