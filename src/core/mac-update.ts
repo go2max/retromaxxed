@@ -9,8 +9,12 @@
  * - Only the two bundles are touched: the running .app and one hidden neighbour, named here.
  * - Paths are built with "/" (never path.join), so the same code runs on Windows in the tests.
  */
-import { lstatSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs'
+import { open, rm } from 'node:fs/promises'
 import { isNewer, parseVersion, versionText, type Version } from './app-update'
+import { openFollowing, isHttpsAddress, STALL_MS, type Transport } from './system-download'
+import { SPACE_MARGIN } from './space-words'
 
 export const MAC_BUNDLE_ID = 'io.github.go2max.rk3326-studio'
 export type MacArch = 'arm64' | 'x64'
@@ -272,4 +276,149 @@ export function removePreviousAfterStart(
   if (!old || !isNewer(running, old)) return false
   rmSync(previous, { recursive: true, force: false })
   return true
+}
+
+// ---- The download and check pipeline. The tools (ditto, plutil, codesign, free space) and the transport (https, or a
+// test source) are passed in, so the same code runs in the app, in the Mac check and in tests.
+
+export interface MacTools {
+  /** Unpacks a zip into an empty folder (ditto -x -k on a Mac). Throws when it fails. */
+  unzip(zip: string, dest: string): Promise<void>
+  plistValue(bundle: string, key: string): string | null
+  codesignOk(bundle: string): boolean
+  /** Free bytes in the folder, or null when the disk can't say. */
+  freeBytes(folder: string): Promise<number | null>
+}
+
+export const ROOM_FACTOR = 3
+
+/** Reads one small file over the transport (redirects followed by the caller's transport rules). */
+export async function fetchManifestFrom(url: string, transport: Transport, signal: AbortSignal): Promise<MacManifest> {
+  if (!isHttpsAddress(url)) throw new Error('not https')
+  const opened = await openFollowing(transport, url, { accept: 'application/octet-stream' }, signal)
+  if (!opened.ok) throw new Error(opened.stop)
+  const { reply } = opened
+  if (reply.status !== 200) {
+    reply.discard()
+    throw new Error(`http ${reply.status}`)
+  }
+  let total = 0
+  const chunks: Uint8Array[] = []
+  for await (const chunk of reply.body) {
+    total += chunk.byteLength
+    if (total > MANIFEST_MAX_BYTES) {
+      reply.discard()
+      throw new Error('too large')
+    }
+    chunks.push(chunk)
+  }
+  const manifest = parseLatestMac(new TextDecoder().decode(Buffer.concat(chunks)))
+  if (!manifest) throw new Error('latest-mac.yml is damaged')
+  return manifest
+}
+
+export const MANIFEST_MAX_BYTES = 64 * 1024
+
+/**
+ * Downloads one zip into the file, hashing as it goes. Stops at the listed size. A wrong size or SHA-512 deletes the file
+ * and says so. Returns null on success, else the reason in plain words.
+ */
+export async function downloadZipTo(url: string, file: string, expect: ManifestFile, transport: Transport, stallMs = STALL_MS): Promise<string | null> {
+  if (!isHttpsAddress(url)) return 'not https'
+  const controller = new AbortController()
+  let timer = setTimeout(() => controller.abort(), stallMs)
+  const handle = await open(file, 'wx')
+  const hash = createHash('sha512')
+  let total = 0
+  let problem: string | null = null
+  try {
+    const opened = await openFollowing(transport, url, { accept: 'application/octet-stream' }, controller.signal)
+    if (!opened.ok) return opened.stop
+    const { reply } = opened
+    if (reply.status !== 200) {
+      reply.discard()
+      return `http ${reply.status}`
+    }
+    const declared = Number(reply.header('content-length') ?? NaN)
+    if (Number.isFinite(declared) && declared !== expect.size) return 'size differs from latest-mac.yml'
+    for await (const chunk of reply.body) {
+      clearTimeout(timer)
+      timer = setTimeout(() => controller.abort(), stallMs)
+      total += chunk.byteLength
+      if (total > expect.size) {
+        reply.discard()
+        problem = 'more bytes than latest-mac.yml says'
+        break
+      }
+      hash.update(chunk)
+      await handle.write(chunk)
+    }
+  } catch {
+    problem = 'the download stopped'
+  } finally {
+    clearTimeout(timer)
+    await handle.close()
+  }
+  if (problem === null && total !== expect.size) problem = 'size differs from latest-mac.yml'
+  if (problem === null && hash.digest('base64') !== expect.sha512) problem = 'SHA-512 differs from latest-mac.yml'
+  if (problem !== null) {
+    await rm(file, { force: true })
+    return problem
+  }
+  return null
+}
+
+export type StageResult = { ok: true; version: string; staging: string; app: string } | { ok: false; reason: string }
+
+/**
+ * Downloads, checks and unpacks the update into a new hidden folder next to the app (same disk, so the swap is a rename).
+ * Nothing replaces the app here. On any failure the new folder is removed.
+ */
+export async function stageUpdateZip(input: {
+  bundle: string
+  version: Version
+  file: ManifestFile
+  url: string
+  transport: Transport
+  tools: MacTools
+  stamp: string
+  stallMs?: number
+}): Promise<StageResult> {
+  const parent = parentOf(input.bundle)
+  const free = await input.tools.freeBytes(parent)
+  if (free === null || free < input.file.size * ROOM_FACTOR + SPACE_MARGIN) return { ok: false, reason: 'not enough room' }
+  const staging = `${parent}/${stagingName(input.version, input.stamp)}`
+  mkdirSync(staging)
+  try {
+    const zip = `${staging}/update.zip`
+    const problem = await downloadZipTo(input.url, zip, input.file, input.transport, input.stallMs)
+    if (problem) throw new Error(problem)
+    const unpacked = `${staging}/unpacked`
+    mkdirSync(unpacked)
+    await input.tools.unzip(zip, unpacked)
+    const found = findSingleApp(unpacked)
+    if (!found.ok) throw new Error(found.problem)
+    const version = versionText(input.version)
+    const ok = checkBundle(found.app, { version }, input.tools)
+    if (!ok.ok) throw new Error(ok.problem)
+    return { ok: true, version, staging, app: found.app }
+  } catch (error) {
+    rmSync(staging, { recursive: true, force: true })
+    return { ok: false, reason: error instanceof Error ? error.message : 'failed' }
+  }
+}
+
+/** The folder of a bundle path, cut at the last "/" (Mac paths). */
+export function parentOf(path: string): string {
+  return path.slice(0, path.lastIndexOf('/'))
+}
+
+/** The bundle's own name, cut at the last "/". */
+export function baseOf(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1)
+}
+
+/** The hidden old copy's path, next to the running one. Only this path is ever moved or removed. */
+export function previousPathOf(bundle: string): string {
+  return `${parentOf(bundle)}/${previousName(baseOf(bundle))}`
 }

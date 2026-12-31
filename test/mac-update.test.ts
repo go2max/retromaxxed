@@ -1,10 +1,12 @@
 // The Mac copy's update rules and the swap, with fake bundles in a temp folder. Runs on any system. The real Mac run is
 // scripts/check-mac-update.mjs (a step in .github/workflows/mac-disk.yml).
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseVersion, type Version } from '../src/core/app-update'
+import type { Transport } from '../src/core/system-download'
 import {
   bundleOf,
   checkBundle,
@@ -22,6 +24,8 @@ import {
   planMacUpdate,
   previousName,
   removePreviousAfterStart,
+  MacTools,
+  stageUpdateZip,
   stagingName,
   swapBundles
 } from '../src/core/mac-update'
@@ -295,5 +299,93 @@ describe('the swap, with fake bundles', () => {
     expect(removePreviousAfterStart(`${root}/.Other.app.previous`, 'RetroMaxxed.app', v('1.0.1'), plistOf('1.0.0'))).toBe(false)
     expect(existsSync(`${root}/.Other.app.previous`)).toBe(true)
     expect(stagingName(v('1.0.1'), 'abc')).toBe('.RetroMaxxed-update-1.0.1-abc')
+  })
+})
+
+describe('the download and check, with a fake source', () => {
+  let root: string
+  let bundle: string
+  beforeEach(async () => {
+    root = await mkdtemp(`${tmpdir()}/mac-update-stage-`)
+    mkdirSync(`${root}/Applications/RetroMaxxed.app`, { recursive: true })
+    bundle = `${root}/Applications/RetroMaxxed.app`
+  })
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  const payload = new TextEncoder().encode('pretend zip bytes '.repeat(50))
+  const digest = createHash('sha512').update(payload).digest('base64')
+  const file = { name: 'RetroMaxxed-1.0.1-mac-arm64.zip', sha512: digest, size: payload.byteLength }
+  const url = 'https://github.com/go2max/retromaxxed/releases/download/v1.0.1/RetroMaxxed-1.0.1-mac-arm64.zip'
+
+  // A fake source: the same reply shape the real https transport gives.
+  const source = (bytes: Uint8Array, opts: { status?: number; location?: string; contentLength?: number } = {}): Transport => async () => ({
+    status: opts.status ?? 200,
+    header: (name: string) => {
+      const key = name.toLowerCase()
+      if (key === 'content-length') return String(opts.contentLength ?? bytes.byteLength)
+      if (key === 'location') return opts.location ?? null
+      return null
+    },
+    body: (async function* () {
+      yield bytes
+    })(),
+    discard: () => undefined
+  })
+  const tools = (free: number | null): MacTools => ({
+    unzip: async (_zip, dest) => {
+      mkdirSync(`${dest}/RetroMaxxed.app/Contents`, { recursive: true })
+    },
+    plistValue: (_b, key) => (key === 'CFBundleIdentifier' ? MAC_BUNDLE_ID : key === 'CFBundleShortVersionString' ? '1.0.1' : null),
+    codesignOk: () => true,
+    freeBytes: async () => free
+  })
+  const run = (transport: Transport, free: number | null = 10 * 1024 ** 3, theUrl = url) =>
+    stageUpdateZip({ bundle, version: v('1.0.1'), file, url: theUrl, transport, tools: tools(free), stamp: 'abc' })
+  const leftovers = () => readdirSync(`${root}/Applications`).filter((n) => n.startsWith('.RetroMaxxed-update'))
+
+  it('downloads, checks and unpacks the zip into a new hidden folder', async () => {
+    const result = await run(source(payload))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.version).toBe('1.0.1')
+    expect(existsSync(result.app)).toBe(true)
+    expect(leftovers()).toEqual([stagingName(v('1.0.1'), 'abc')])
+  })
+
+  it('deletes the file and says so when the SHA-512 is not the one listed', async () => {
+    const other = new TextEncoder().encode('different bytes of the same length '.repeat(50).slice(0, payload.byteLength))
+    const result = await run(source(other))
+    expect(result).toEqual({ ok: false, reason: 'SHA-512 differs from latest-mac.yml' })
+    expect(leftovers()).toEqual([])
+  })
+
+  it('refuses a size that is not the listed one, before and after the download', async () => {
+    expect(await run(source(payload, { contentLength: payload.byteLength + 1 }))).toEqual({ ok: false, reason: 'size differs from latest-mac.yml' })
+    expect(await run(source(payload.slice(0, 10), { contentLength: 10 }))).toEqual({ ok: false, reason: 'size differs from latest-mac.yml' })
+    expect(leftovers()).toEqual([])
+  })
+
+  it('stops when more bytes come than the list says', async () => {
+    const more = new Uint8Array(payload.byteLength + 5)
+    expect(await run(source(more, { contentLength: payload.byteLength }))).toEqual({ ok: false, reason: 'more bytes than latest-mac.yml says' })
+    expect(leftovers()).toEqual([])
+  })
+
+  it('refuses a redirect to another host, and a non-https address, before any bytes', async () => {
+    const result = await run(source(payload, { status: 302, location: 'https://evil.example/x.zip' }))
+    expect(result.ok).toBe(false)
+    expect(await run(source(payload), 10 * 1024 ** 3, 'http://github.com/x.zip')).toEqual({ ok: false, reason: 'not https' })
+    expect(leftovers()).toEqual([])
+  })
+
+  it('refuses before downloading when the room is not there', async () => {
+    expect(await run(source(payload), 1024)).toEqual({ ok: false, reason: 'not enough room' })
+    expect(leftovers()).toEqual([])
+  })
+
+  it('reports a not-found answer as plain words', async () => {
+    expect(await run(source(payload, { status: 404 }))).toEqual({ ok: false, reason: 'http 404' })
   })
 })
