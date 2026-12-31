@@ -39,7 +39,7 @@ describe('library policy and take-down (#341)', () => {
 })
 
 describe('the private record of bad submissions (#302)', () => {
-  const good = { account: 42, name: 'someone', sha256: 'a'.repeat(64), day: '2026-12-01', result: 'refused', reason: 'Too big.' }
+  const good: Record<string, unknown> = { account: 42, name: 'someone', sha256: 'a'.repeat(64), day: '2026-12-01', result: 'refused', reason: 'Too big.' }
 
   it('keeps only the allowed fields', () => {
     expect(makeRecord(good)).toEqual(good)
@@ -61,8 +61,8 @@ describe('the private record of bad submissions (#302)', () => {
 
   it('drops a record after 12 months and keeps one just inside', () => {
     expect(RECORD_KEEP_DAYS).toBe(365)
-    const recent = { ...good, day: '2026-01-01' }
-    const old = { ...good, day: '2025-12-30' }
+    const recent = makeRecord({ ...good, day: '2026-01-01' })
+    const old = makeRecord({ ...good, day: '2025-12-30' })
     expect(keptRecords([recent, old], '2026-12-31')).toEqual([recent])
     expect(keptRecords([old], '2026-12-31')).toEqual([])
   })
