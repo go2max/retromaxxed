@@ -25,10 +25,12 @@ import { HelpTab } from './help/HelpTab'
 import { OPEN_HELP, OPEN_PAGE, openHelp, openPage } from './help/help-events'
 import { HelpWord, ProblemHelp } from './help/HelpWord'
 import { WifiCopies } from './tools/wifi-copies/tool'
+import { useLanguage } from './i18n'
 
 const POLL_MS = 4000
 
 export function App() {
+  const { t } = useLanguage()
   const [cards, setCards] = useState<Drive[] | null>(null)
   const [jobs, setJobs] = useState<JobStatusView | null>(null)
   /** Said once when a card's job starts, ends or needs a look. Not every percent: screen readers would never stop. */
@@ -460,16 +462,16 @@ export function App() {
     <div className="app">
       <aside className="side">
         <p className="brand">RetroMaxxed</p>
-        <p className="muted small brand-sub">The card keeper for retro handhelds</p>
+        <p className="muted small brand-sub">{t('nav.brandSub')}</p>
 
-        <nav aria-label="Start">
+        <nav aria-label={t('nav.start')}>
           <button className="nav-item" aria-current={atStart ? 'true' : undefined} onClick={goStart}>
-            Start
+            {t('nav.start')}
           </button>
         </nav>
 
-        <nav className="cards" aria-label="Cards">
-          <h2>Cards</h2>
+        <nav className="cards" aria-label={t('nav.cards')}>
+          <h2>{t('nav.cards')}</h2>
           <p className="sr-only" aria-live="polite">{announce}</p>
           <ul>
             {cards?.map((card) => {
@@ -503,33 +505,33 @@ export function App() {
             {sideReport?.isSample && (
               <li>
                 <button className="nav-item" aria-current={!sideQuiet && report?.isSample ? 'true' : undefined} onClick={backToCard}>
-                  Sample card
+                  {t('nav.sample')}
                 </button>
                 {showSections && <div className={sideQuiet ? 'side-sections quiet' : 'side-sections'} ref={setSectionsEl} />}
               </li>
             )}
           </ul>
-          {cards?.length === 0 && !report?.isSample && <p>None plugged in.</p>}
-          {listFailed && <p>Your computer didn't share its list of drives. We'll keep trying.</p>}
+          {cards?.length === 0 && !report?.isSample && <p>{t('nav.noDrives')}</p>}
+          {listFailed && <p>{t('nav.listFailed')}</p>}
         </nav>
 
         <div className="side-bottom">
-        <nav className="no-card" aria-label="No card needed">
-          <h2>No card needed</h2>
+        <nav className="no-card" aria-label={t('nav.noCard')}>
+          <h2>{t('nav.noCard')}</h2>
           <ul>
             <li>
               <button className="nav-item" onClick={() => goPlace('#new-cards-entry')}>
-                Set up new cards
+                {t('nav.setUp')}
               </button>
             </li>
             <li>
               <button className="nav-item" onClick={() => goPlace('#my-cards-title')}>
-                My cards
+                {t('nav.myCards')}
               </button>
             </li>
             <li>
               <button className="nav-item" aria-current={keptOpen ? 'true' : undefined} onClick={openKept}>
-                Backups on this computer
+                {t('nav.kept')}
               </button>
             </li>
           </ul>
@@ -537,11 +539,11 @@ export function App() {
 
         <div className="side-foot">
           <button className="link" onClick={() => openHelp()}>
-            Help
+            {t('nav.help')}
           </button>
           <div className="side-settings">
             <button className="link" aria-current={settingsOpen ? 'true' : undefined} onClick={() => openSettings()}>
-              Settings
+              {t('nav.settings')}
             </button>
             <SettingsSignal />
           </div>

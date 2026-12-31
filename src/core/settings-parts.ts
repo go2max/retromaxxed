@@ -1,3 +1,4 @@
+import { t } from './locales'
 /**
  * The parts of the Settings page, in order. One list: the page draws them, the sidebar's "Update ready" line and the
  * Help "open this page" links name them. Electron-free, so the tests and the web guide can read it.
@@ -32,11 +33,11 @@ export function settingsPartOf(id: string): SettingsPartId | null {
  */
 export function settingsSignalWords(signal: { updateReady: boolean; updateOut?: string | null; macHint?: string | null; safeFilesLook: boolean; failed: boolean }): string[] {
   const words: string[] = []
-  if (signal.updateReady) words.push('Update ready')
+  if (signal.updateReady) words.push(t('signal.updateReady'))
   // Where the app can't install it by itself, this is all one hears.
-  else if (signal.updateOut) words.push(`Version ${signal.updateOut} is out`)
+  else if (signal.updateOut) words.push(t('signal.version', { version: signal.updateOut }))
   if (signal.macHint) words.push(signal.macHint)
-  if (signal.safeFilesLook) words.push('Safe files needs a look')
-  if (signal.failed) words.push("Couldn't read updates or Safe files")
+  if (signal.safeFilesLook) words.push(t('signal.safeFiles'))
+  if (signal.failed) words.push(t('signal.failed'))
   return words
 }

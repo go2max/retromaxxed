@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { UpdateState, UpdateView } from '../../main/app-update'
-import { currentWords, FAILURE_WORDS, limitWaitWords, checkedWords } from '../../core/app-update'
+import { failureWords, limitWaitWords, checkedWords, currentWords } from '../../core/app-update'
 import { useUpdateView } from './update-store'
+import { useLanguage } from './i18n'
+import { t } from '../../core/locales'
 
 /**
  * The app's own update line in the side panel. The running version, one sentence about the result with when it was
@@ -10,6 +12,7 @@ import { useUpdateView } from './update-store'
  */
 export function AppUpdateLine() {
   const { view, readFailed } = useUpdateView()
+  const { t: tr } = useLanguage()
   const [problem, setProblem] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [, setTick] = useState(0)
@@ -33,7 +36,7 @@ export function AppUpdateLine() {
       .finally(() => setPending(false))
   }
 
-  if (!view) return <p className="update-line">{readFailed ? "Couldn't read the update setting. Reopen Settings to try again." : 'Updates…'}</p>
+  if (!view) return <p className="update-line">{readFailed ? tr('update.readFailed') : tr('update.reading')}</p>
 
   const now = Date.now()
   const checking = view.kind === 'checking' || pending
@@ -41,26 +44,28 @@ export function AppUpdateLine() {
 
   return (
     <div className="update-line">
-      <p className="update-version">Version {view.running} is running.</p>
+      <p className="update-version">{tr('update.running', { version: view.running })}</p>
       <p ref={resultRef} tabIndex={-1} role="status" className="update-result">
         {wordsFor(view, now)}
       </p>
       {view.kind !== 'check-failed' && view.lastFailure && (
         <p className="update-last-failed">
-          The last automatic check failed. {FAILURE_WORDS[view.lastFailure.failure]}{' '}
-          {view.lastFailure.failure === 'limited' ? limitWaitWords(view.lastFailure.resetAt === null ? null : view.lastFailure.resetAt / 1000, now) : ''}
+          {tr('update.lastFailed', {
+            why: failureWords(view.lastFailure.failure),
+            wait: view.lastFailure.failure === 'limited' ? limitWaitWords(view.lastFailure.resetAt === null ? null : view.lastFailure.resetAt / 1000, now) : ''
+          })}
         </p>
       )}
       {view.mac.place && (
         <div className="update-mac">
-          <p>RetroMaxxed isn&rsquo;t in your Applications folder yet. Updates only work from there.</p>
+          <p>{tr('update.macMoveText')}</p>
           <div className="update-actions">
-            <button className="link" onClick={() => run(() => window.studio.update.macMove(), "Couldn't move it. Try again.")}>
-              Move to Applications
+            <button className="link" onClick={() => run(() => window.studio.update.macMove(), tr('update.errMove'))}>
+              {tr('update.macMove')}
             </button>
             {!view.mac.placeDeclined && (
-              <button className="link" onClick={() => run(() => window.studio.update.macNotNow(), "Couldn't save that. Try again.")}>
-                Not now
+              <button className="link" onClick={() => run(() => window.studio.update.macNotNow(), tr('update.errSave'))}>
+                {tr('update.notNow')}
               </button>
             )}
           </div>
@@ -68,20 +73,20 @@ export function AppUpdateLine() {
       )}
       {view.mac.chip && (
         <div className="update-mac">
-          <p>This is the version for Intel Macs. Yours has an Apple chip; the other version is faster.</p>
+          <p>{tr('update.intelNote')}</p>
           {view.mac.inPlace && view.mac.chip === 'ready' && (
-            <button className="link" onClick={() => run(() => window.studio.update.macChipRestart(), "Couldn't restart. Try again.")}>
-              Restart now
+            <button className="link" onClick={() => run(() => window.studio.update.macChipRestart(), tr('update.errRestart'))}>
+              {tr('update.restartNow')}
             </button>
           )}
           {view.mac.inPlace && view.mac.chip !== 'ready' && (
-            <button className="link" disabled={view.mac.chip === 'working'} onClick={() => run(() => window.studio.update.macChip(), "Couldn't get it. Try again.")}>
-              {view.mac.chip === 'working' ? 'Downloading…' : 'Get the Apple chip version'}
+            <button className="link" disabled={view.mac.chip === 'working'} onClick={() => run(() => window.studio.update.macChip(), tr('update.errGet'))}>
+              {view.mac.chip === 'working' ? tr('update.downloading') : tr('update.getChip')}
             </button>
           )}
           {!view.mac.inPlace && view.mac.chipFile && (
             <p>
-              Get {view.mac.chipFile} from the releases page, then put it in your Applications folder.
+              {tr('update.getFromPage', { file: view.mac.chipFile })}
             </p>
           )}
           {view.mac.chipMessage && <p role="status">{view.mac.chipMessage}</p>}
@@ -89,27 +94,27 @@ export function AppUpdateLine() {
       )}
       <div className="update-actions">
         {view.kind === 'ready' && (
-          <button className="link" onClick={() => run(() => window.studio.update.restart(), "Couldn't restart. Try again.")}>
-            Restart now
+          <button className="link" onClick={() => run(() => window.studio.update.restart(), tr('update.errRestart'))}>
+            {tr('update.restartNow')}
           </button>
         )}
         {view.kind === 'available' && view.inPlace && (
-          <button className="link" onClick={() => run(() => window.studio.update.installOnClose(), "Couldn't start the download. Try again.")}>
-            Install when I close the app
+          <button className="link" onClick={() => run(() => window.studio.update.installOnClose(), tr('update.errDownload'))}>
+            {tr('update.installOnClose')}
           </button>
         )}
         {(view.kind === 'available' && !view.inPlace) || view.kind === 'check-failed' ? (
-          <button className="link" onClick={() => run(() => window.studio.update.openPage(), "Couldn't open GitHub. Try again.")}>
-            Open on GitHub
+          <button className="link" onClick={() => run(() => window.studio.update.openPage(), tr('update.errGithub'))}>
+            {tr('update.openGithub')}
           </button>
         ) : null}
         {view.kind === 'available' && (
-          <button className="link" onClick={() => run(() => window.studio.update.skip(view.version), "Couldn't save that. Try again.")}>
-            Skip this version
+          <button className="link" onClick={() => run(() => window.studio.update.skip(view.version), tr('update.errSave'))}>
+            {tr('update.skip')}
           </button>
         )}
-        <button className="link" disabled={busyWords || checking} onClick={() => run(() => window.studio.update.check(), "Couldn't check. Try again.", true)}>
-          {checking ? 'Checking…' : view.kind === 'check-failed' ? 'Try again' : 'Check for updates'}
+        <button className="link" disabled={busyWords || checking} onClick={() => run(() => window.studio.update.check(), tr('update.errCheck'), true)}>
+          {checking ? tr('update.checking') : view.kind === 'check-failed' ? tr('update.tryAgain') : tr('update.checkNow')}
         </button>
       </div>
       <label className="update-switch" htmlFor={switchId}>
@@ -118,9 +123,9 @@ export function AppUpdateLine() {
           type="checkbox"
           role="switch"
           checked={view.onStart}
-          onChange={(e) => run(() => window.studio.update.setEnabled(e.target.checked), "Couldn't save that. Try again.")}
+          onChange={(e) => run(() => window.studio.update.setEnabled(e.target.checked), tr('update.errSave'))}
         />
-        <span>Check for updates when the app starts</span>
+        <span>{tr('update.onStart')}</span>
       </label>
       {view.mac.problem && <p role="status">{view.mac.problem}</p>}
       {problem && <p role="alert">{problem}</p>}
@@ -130,33 +135,34 @@ export function AppUpdateLine() {
 
 /** The sentence for the state. Checks name when they were made; a failed one says why and what to do. */
 export function wordsFor(view: UpdateView, now: number): string {
-  const checked = view.checkedAt === null ? '' : ` ${checkedWords(view.checkedAt, now)}`
+  const checked = view.checkedAt === null ? '' : checkedWords(view.checkedAt, now)
   const state: UpdateState = view
   switch (state.kind) {
     case 'off':
-      return `Updates are off. The app does not check on its own.${checked}`
+      return t('update.off', { checked })
     case 'idle':
-      return 'This app checks GitHub for a newer version when it starts, and once a day while it is open.'
+      return t('update.idle')
     case 'checking':
-      return 'Checking GitHub…'
+      return t('update.checkingGithub')
     case 'waiting':
-      return 'The app is busy. Try again when it is free.'
+      return t('update.busy')
     case 'current':
       return currentWords(view.running, view.checkedAt ?? now, now)
     case 'none-published':
-      return `No version has been published yet.${checked}`
+      return t('update.nonePublished', { checked })
     case 'skipped':
-      return `Version ${state.version} is skipped. You will see the next one.${checked}`
+      return t('update.skipped', { version: state.version, checked })
     case 'available':
-      return `Version ${state.version} is out. You have ${view.running}.${checked}`
+      return t('update.available', { version: state.version, running: view.running, checked })
     case 'check-failed':
-      return [FAILURE_WORDS[state.failure], state.failure === 'limited' ? limitWaitWords(state.resetAt === null ? null : state.resetAt / 1000, now) : 'Try again, or open the page on GitHub.'].join(' ')
+      return t('update.checkFailed', {
+        why: failureWords(state.failure),
+        next: state.failure === 'limited' ? limitWaitWords(state.resetAt === null ? null : state.resetAt / 1000, now) : t('update.tryOrOpen')
+      })
     case 'downloading':
-      return `Downloading version ${state.version}…`
+      return t('update.downloadingVersion', { version: state.version })
     case 'ready':
-      return state.busy
-        ? `Version ${state.version} is ready. It installs when the app is free.`
-        : `Version ${state.version} is ready. It installs when you restart or close the app.`
+      return state.busy ? t('update.readyBusy', { version: state.version }) : t('update.ready', { version: state.version })
     case 'failed':
       return state.reason
   }

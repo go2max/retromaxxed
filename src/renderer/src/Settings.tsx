@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { SETTINGS_PARTS, settingsSignalWords, type SettingsPartId } from '../../core/settings-parts'
+import { useEffect, useId, useRef, useState } from 'react'
+import { settingsSignalWords, type SettingsPartId } from '../../core/settings-parts'
+import { LANGUAGES, UNCHECKED_LANGUAGES, type LanguageId } from '../../core/i18n'
+import { useLanguage, suggestedLanguage } from './i18n'
 import { HelpLevelControl } from './help-level/HelpLevelControl'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { SafeFilesSettings } from './safe-files/SafeFilesSettings'
@@ -12,16 +14,17 @@ import { SettingsPlaceNote } from './SettingsPlaceNote'
  * line and the Help links name (settings-parts.ts). Opening it does not stop a tool or a job: the card pages stay mounted.
  */
 export function SettingsPage({ focus, onExit }: { focus: SettingsFocus; onExit: () => void }) {
+  const { t } = useLanguage()
   return (
     <section className="settings-page" aria-labelledby="settings-title">
       <h1 id="settings-title" tabIndex={-1}>
-        Settings
+        {t('settings.title')}
       </h1>
-      <p className="muted">These settings are kept on this computer.</p>
+      <p className="muted">{t('settings.intro')}</p>
       <SettingsPartsList focus={focus} />
       <p>
         <button className="outline" onClick={onExit}>
-          Back to the start
+          {t('settings.backToStart')}
         </button>
       </p>
     </section>
@@ -33,6 +36,7 @@ export type SettingsFocus = { part: SettingsPartId | null; at: number }
 
 function SettingsPartsList({ focus }: { focus: SettingsFocus }) {
   const root = useRef<HTMLDivElement>(null)
+  const { t } = useLanguage()
   // A Help link or a button asks for one part: it is brought into view and its heading takes the focus.
   useEffect(() => {
     if (focus.part === null) return
@@ -45,16 +49,23 @@ function SettingsPartsList({ focus }: { focus: SettingsFocus }) {
 
   return (
     <div ref={root} className="settings-parts">
+      <section className="settings-part" id="settings-language" data-part="language" aria-labelledby="settings-language-title">
+        <h2 id="settings-language-title" tabIndex={-1}>
+          {t('settings.partLanguage')}
+        </h2>
+        <LanguagePart />
+      </section>
+
       <section className="settings-part" id="settings-how-much" data-part="how-much" aria-labelledby="settings-how-much-title">
         <h2 id="settings-how-much-title" tabIndex={-1}>
-          {partHeading('how-much')}
+          {t('settings.partHowMuch')}
         </h2>
         <HelpLevelControl />
       </section>
 
       <section className="settings-part" id="settings-colours" data-part="colours" aria-labelledby="settings-colours-title">
         <h2 id="settings-colours-title" tabIndex={-1}>
-          {partHeading('colours')}
+          {t('settings.partColours')}
         </h2>
         <ThemeChoiceControl />
       </section>
@@ -65,14 +76,14 @@ function SettingsPartsList({ focus }: { focus: SettingsFocus }) {
 
       <section className="settings-part" id="settings-updates" data-part="updates" aria-labelledby="settings-updates-title">
         <h2 id="settings-updates-title" tabIndex={-1}>
-          {partHeading('updates')}
+          {t('settings.partUpdates')}
         </h2>
         <AppUpdateLine />
       </section>
 
       <section className="settings-part" id="settings-about" data-part="about" aria-labelledby="settings-about-title">
         <h2 id="settings-about-title" tabIndex={-1}>
-          {partHeading('about')}
+          {t('settings.partAbout')}
         </h2>
         <AboutPart />
       </section>
@@ -80,12 +91,54 @@ function SettingsPartsList({ focus }: { focus: SettingsFocus }) {
   )
 }
 
-function partHeading(id: SettingsPartId): string {
-  return SETTINGS_PARTS.find((part) => part.id === id)?.heading ?? ''
+/** The language's name, as the person sees it: each one in its own words. */
+function languageName(id: LanguageId): string {
+  return LANGUAGES.find((l) => l.id === id)?.name ?? id
+}
+
+/**
+ * The language choice (#86). Each one is shown in its own words. Every language but English says it is not checked yet.
+ * The computer's language is only offered, never switched to by itself.
+ */
+function LanguagePart() {
+  const { lang, t, choose } = useLanguage()
+  const [problem, setProblem] = useState<string | null>(null)
+  const groupName = useId()
+  const suggestion = suggestedLanguage()
+
+  const pick = (next: LanguageId) => {
+    setProblem(null)
+    choose(next).catch(() => setProblem(t('language.failed')))
+  }
+
+  return (
+    <div className="language-part">
+      <p className="muted">{t('language.intro')}</p>
+      <fieldset className="segmented language-choice" aria-label={t('language.group')}>
+        {LANGUAGES.map((option) => (
+          <label key={option.id}>
+            <input type="radio" name={groupName} value={option.id} checked={lang === option.id} onChange={() => pick(option.id)} />
+            <span>{option.name}</span>
+            {(UNCHECKED_LANGUAGES as readonly string[]).includes(option.id) && <small className="muted block">{t('language.unchecked')}</small>}
+          </label>
+        ))}
+      </fieldset>
+      {suggestion && lang === 'en' && (
+        <p>
+          {t('language.suggest', { language: languageName(suggestion) })}{' '}
+          <button className="link" onClick={() => pick(suggestion)}>
+            {t('language.use', { language: languageName(suggestion) })}
+          </button>
+        </p>
+      )}
+      {problem && <p role="status">{problem}</p>}
+    </div>
+  )
 }
 
 /** Version, what the app does with cards, where settings are kept, and the project page. */
 function AboutPart() {
+  const { t } = useLanguage()
   const [version, setVersion] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [openFailed, setOpenFailed] = useState(false)
@@ -104,8 +157,8 @@ function AboutPart() {
 
   return (
     <div className="about-part">
-      <p>{failed ? "Couldn't read the version." : version ? `Version ${version}` : 'Reading the version…'}</p>
-      <p>Always asks before changing a card.</p>
+      <p>{failed ? t('about.noVersion') : version ? t('about.version', { version }) : t('about.reading')}</p>
+      <p>{t('about.safe')}</p>
       <SettingsPlaceNote />
       <p>
         <button
@@ -115,12 +168,12 @@ function AboutPart() {
             window.studio.openProject().catch(() => setOpenFailed(true))
           }}
         >
-          Project page
+          {t('about.projectPage')}
         </button>
       </p>
-      {openFailed && <p role="status">Couldn't open the project page. Try again.</p>}
+      {openFailed && <p role="status">{t('about.openFailed')}</p>}
       <p>
-        The app is free.{' '}
+        {t('about.free')}{' '}
         <button
           className="link"
           onClick={() => {
@@ -128,10 +181,10 @@ function AboutPart() {
             window.studio.openSupport().catch(() => setSupportFailed(true))
           }}
         >
-          Support this project on Ko-fi
+          {t('about.ko')}
         </button>
       </p>
-      {supportFailed && <p role="status">Couldn't open the Ko-fi page. Try again.</p>}
+      {supportFailed && <p role="status">{t('about.koFailed')}</p>}
     </div>
   )
 }
@@ -142,6 +195,7 @@ function AboutPart() {
  */
 export function SettingsSignal() {
   const { view, readFailed } = useUpdateView()
+  const { t } = useLanguage()
   const [safeFilesLook, setSafeFilesLook] = useState(false)
   const [safeFilesFailed, setSafeFilesFailed] = useState(false)
 
@@ -171,7 +225,7 @@ export function SettingsSignal() {
   const failed = safeFilesFailed || readFailed
   // One at a time, in the order they can be done: first the place, then the faster version.
   const mac = view?.mac
-  const macHint = mac?.place && !mac.placeDeclined ? 'Not in Applications yet' : mac?.chip === 'offer' ? 'Faster version for your Mac' : null
+  const macHint = mac?.place && !mac.placeDeclined ? t('signal.notApplications') : mac?.chip === 'offer' ? t('signal.faster') : null
   const words = settingsSignalWords({ updateReady, updateOut, macHint, safeFilesLook, failed })
   if (words.length === 0) return null
   return (
