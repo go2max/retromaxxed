@@ -105,7 +105,7 @@ const cardHas = (rel) => onCard().includes(rel)
 const cardNot = (rel) => !cardHas(rel)
 
 // Case (a): a folder with subfolders "gba" and "Super Nintendo", a nested folder, a hidden file and a text file.
-{
+if (process.env.ONLY === undefined || process.env.ONLY.includes('a')) {
   const before = onCard()
   await dropOn([join(FIX, 'folder/gba/Mario.gba')], join(FIX, 'folder'))
   let t = await body()
@@ -133,6 +133,48 @@ const cardNot = (rel) => !cardHas(rel)
   step('a: Undo takes the games back', afterUndo.length ? 'still on the card: ' + afterUndo.join(', ') : null)
   await page.screenshot({ path: join(WORK, 'a-after.png') })
 }
+// Adds what is in the plan, checks the card has want (card paths), then takes it back with Undo and checks it is gone.
+const addAndUndo = async (name, want) => {
+  const before = onCard()
+  await page.getByRole('button', { name: /^Add \d+ games?$/ }).click()
+  const got = await waitCard(want)
+  step(name + ': on the card', got ? null : 'not on the card: ' + want.filter((w) => !onCard().includes(w)).join(', '))
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
+  await waitText('Taken back', 8000)
+  const left = onCard().filter((x) => !before.includes(x))
+  step(name + ': Undo takes it back', left.length ? 'still on the card: ' + left.join(', ') : null)
+  await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(600)
+}
+const gamesTab = async () => { await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(600) }
+// Answers the open question about a file type ("One .zip file: which console is this?") with a console name.
+const answer = async (ext, option) => {
+  const idx = await page.evaluate((ext) => [...document.querySelectorAll('select')].findIndex((s) => (s.parentElement?.innerText ?? '').includes('One ' + ext + ' file')), ext)
+  if (idx < 0) throw new Error('no question for ' + ext)
+  await page.locator('select').nth(idx).selectOption({ label: option })
+}
+
+// Case (b): zips. One kind of game in a zip; two kinds (asked, then answered); a 7z (asked, then answered).
+if (process.env.ONLY === undefined || process.env.ONLY.includes('b')) {
+  await gamesTab()
+  await dropOn([join(FIX, 'zips/one-kind.zip')])
+  console.log('--- b1 ---\n' + (await body()).split('Add these games')[1]?.slice(0, 300))
+  await addAndUndo('b1 one kind of game in a zip', ['gba/one-kind.zip'])
+  await gamesTab()
+  await dropOn([join(FIX, 'zips/two-kinds.zip')])
+  await page.waitForTimeout(1500)
+  console.log('--- b2 ---\n' + (await body()).slice(-700))
+  await answer('.zip', 'Super Nintendo').catch((e) => console.log('b2 answer failed: ' + e.message.split('\n')[0]))
+  await page.waitForTimeout(800)
+  console.log('--- b2 after answer ---\n' + (await body()).split('Add these games')[1]?.slice(0, 400))
+  await addAndUndo('b2 two kinds in a zip, answered', ['snes/two-kinds.zip'])
+  await dropOn([join(FIX, 'zips/game.7z')])
+  console.log('--- b3 ---\n' + (await body()).split('Open questions')[1]?.slice(0, 300))
+  await answer('.7z', 'Game Boy Advance').catch((e) => console.log('b3 answer failed: ' + e.message.split('\n')[0]))
+  await page.waitForTimeout(800)
+  await addAndUndo('b3 7z, answered', ['gba/game.7z'])
+}
+
 // Closing can hang on this machine: give it 15 seconds, then stop the app's process.
 await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))])
 try { app.process().kill('SIGKILL') } catch {}
