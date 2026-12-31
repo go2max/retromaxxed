@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
+import { createWriteStream, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import * as yazl from 'yazl'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { checkBackup } from '../src/core/backup'
+import { parseBundle, translateWith, type Bundle } from '../src/core/i18n'
 import {
   BACKUP_FOLDER_UNREADABLE,
   checkWordsOf,
@@ -14,10 +15,12 @@ import {
   groupKept,
   NO_PLACE,
   PUT_BACK_LINE,
+  plainValues,
   SAVES_FOLDER_UNREADABLE,
   type BackupFacts,
   type FolderFact,
-  type Holder
+  type Holder,
+  type Words
 } from '../src/core/kept-backups'
 import { keptCheck, keptFolderOf, keptReport } from '../src/main/kept-backups'
 
@@ -41,6 +44,12 @@ function backup(name: string, created: string, extra: Partial<BackupFacts> = {})
   }
 }
 
+/** The English text of a sentence from core, read from the shipped en.json: the words as they were before (#86). */
+const EN: Bundle = parseBundle(readFileSync('data/locales/en.json', 'utf8')).bundle
+function englishOf(w: Words): string {
+  return translateWith('en', { en: EN }, w.key, plainValues(w.values, 'en'))
+}
+
 const holderOne: Holder = { id: '1111111111111111', name: 'Left handheld', fingerprint: SIZE_FP, cardKey: KEY_ONE }
 const holderTwo: Holder = { id: '2222222222222222', name: 'Right handheld', fingerprint: SIZE_FP, cardKey: KEY_TWO }
 
@@ -50,7 +59,8 @@ describe('groups from the disk: a card that is not in My cards', () => {
     const { rows, items } = groupKept([], [b], [])
     expect(rows).toHaveLength(1)
     expect(rows[0]?.kind).toBe('not-mine')
-    expect(rows[0]?.heading).toBe("A card that isn't in My cards, 64 GB")
+    expect(rows[0]?.heading.key).toBe('backups.headingNotMineSize')
+    expect(englishOf(rows[0]!.heading)).toBe("A card that isn't in My cards, 64 GB")
     expect(rows[0]?.cardName).toBe('Old card')
     expect(rows[0]?.backups).toBe(1)
     expect(items.get(rows[0]!.id)?.[0]?.name).toBe(b.name)
@@ -84,8 +94,9 @@ describe('groups from the disk: cards that look the same by size', () => {
     expect(rows).toHaveLength(1)
     const row = rows[0]!
     expect(row.kind).toBe('one-of')
-    expect(row.heading).toBe('One of these cards: Left handheld, Right handheld.')
-    expect(row.problems).toEqual(["Backups made before this version don't say which."])
+    expect(row.heading).toEqual({ key: 'backups.headingOneOf', values: { names: 'Left handheld, Right handheld' } })
+    expect(englishOf(row.heading)).toBe('One of these cards: Left handheld, Right handheld.')
+    expect(row.problems.map((p) => p.key)).toEqual(['backups.problemOneOf'])
     expect(row.backups).toBe(2)
     expect(items.get(row.id)?.map((b) => b.name)).toEqual(['old-2.zip', 'old-1.zip'])
   })
@@ -131,7 +142,7 @@ describe('groups from the disk: saves folders', () => {
     const folder: FolderFact = { key: KEY_NEW, fingerprint: null, cardName: 'Unknown', saves: 0, bytes: 0, unreadable: true }
     const { rows } = groupKept([], [], [folder])
     expect(rows).toHaveLength(1)
-    expect(rows[0]?.problems).toEqual(["The kept saves for this card couldn't be read, so they are not counted."])
+    expect(rows[0]?.problems.map((p) => p.key)).toEqual(['backups.problemSaves'])
   })
 })
 
@@ -182,11 +193,13 @@ describe('the file on disk and the old reader', () => {
     await writeBackup('2026-12-30 10-00-00 Dead handheld.zip', true)
     const report = await keptReport(cardsDir, vault)
     const row = report.rows.find((r) => r.kind === 'not-mine')
-    expect(row?.heading).toBe("A card that isn't in My cards, 64 GB")
+    expect(englishOf(row!.heading)).toBe("A card that isn't in My cards, 64 GB")
     expect(row?.cardName).toBe('Dead handheld')
     const checked = await keptCheck(cardsDir, vault, row!.id, 0, {})
     expect(checked?.result).toEqual({ status: 'good', files: 1 })
-    expect(checkWordsOf(checked!.result)).toBe('Checked: the one file in it matches its list.')
+    const words = checkWordsOf(checked!.result)
+    expect(words.key).toBe('backups.checkGood')
+    expect(englishOf(words)).toBe('Checked: the one file in it matches its list.')
   })
 
   it('an old backup (no card key) of a card not in My cards is shown too, named from its manifest', async () => {
@@ -228,15 +241,27 @@ describe('the file on disk and the old reader', () => {
     const report = await keptReport(cardsDir, empty)
     expect(report.rows).toEqual([])
     expect(report.notes).toEqual([])
-    expect(EMPTY_WORDS.how).toMatch(/first backup/)
+    expect(englishOf(EMPTY_WORDS.how)).toMatch(/first backup/)
   })
 })
 
-describe('the put-back line', () => {
-  it('says what putting back onto another card does, in two short sentences', () => {
-    expect(PUT_BACK_LINE.split('. ').length).toBe(2)
-    expect(PUT_BACK_LINE).toMatch(/put any card in, open it, press Backup, then Put saves back/)
-    expect(PUT_BACK_LINE).toMatch(/for a card of another size the app asks a second time/)
-    expect(PUT_BACK_LINE).not.toMatch(/put the card in/)
+describe('the words for the window (#86)', () => {
+  it('core gives keys and values, and each key exists in en.json', () => {
+    for (const w of [NO_PLACE, BACKUP_FOLDER_UNREADABLE, SAVES_FOLDER_UNREADABLE, PUT_BACK_LINE, EMPTY_WORDS.sentence, EMPTY_WORDS.how]) {
+      expect(EN[w.key]).toBeTypeOf('string')
+    }
+  })
+
+  it('the English words are as they were before the move', () => {
+    expect(englishOf(PUT_BACK_LINE)).toBe(
+      'To get saves back, put any card in, open it, press Backup, then Put saves back. Start-up files belong to one card, so for a card of another size the app asks a second time.'
+    )
+    expect(englishOf(PUT_BACK_LINE).split('. ').length).toBe(2)
+    expect(englishOf(PUT_BACK_LINE)).toMatch(/put any card in, open it, press Backup, then Put saves back/)
+    expect(englishOf(PUT_BACK_LINE)).not.toMatch(/put the card in/)
+    expect(englishOf(EMPTY_WORDS.sentence)).toBe('Nothing is backed up or kept on this computer yet.')
+    expect(englishOf(NO_PLACE)).toBe("The backup place isn't ready on this computer, so backups and kept saves can't be read.")
+    expect(englishOf(checkWordsOf({ status: 'good', files: 3 }))).toBe('Checked: all 3 files match their list.')
+    expect(englishOf(checkWordsOf({ status: 'damaged', problems: [] }))).toBe("Damaged: some files don't match their list.")
   })
 })

@@ -13,6 +13,7 @@ export const MAX_TOOL_BYTES = 20 * 1024 * 1024
 /** Most files one tool may put in the tools folder. Matches MAX_TOOL_FILES in changes.ts. */
 export const MAX_TOOL_FILES = 8
 export const SYSTEMS = ['arkos', 'darkos'] as const
+export type SystemName = (typeof SYSTEMS)[number]
 export const REAL_HANDHELD_NOTE = 'not-tried'
 
 export interface ToolCheck {
@@ -200,4 +201,16 @@ export function checkCommunityList(raw: unknown): CheckResult {
   raw.tools.forEach((tool, i) => checkTool(tool, `entry ${i + 1}`, problems, seen))
   if (problems.length > 0) return { ok: false, problems }
   return { ok: true, list: raw as unknown as CommunityList }
+}
+
+/** The Community tools page id (its help and guide pages use it too). */
+export const COMMUNITY_PAGE_ID = 'community-tools'
+
+/**
+ * Whether the Community tools page, its help and its guide page are shown: only when the list has at least one entry
+ * and passes the check. Pure: the caller passes the list it reads, so the window, the guide builder and the tests share one rule.
+ */
+export function communityPageShown(raw: unknown): boolean {
+  const result = checkCommunityList(raw)
+  return result.ok && result.list.tools.length > 0
 }

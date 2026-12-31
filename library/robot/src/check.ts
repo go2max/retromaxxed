@@ -18,6 +18,8 @@ export type Code =
   | 'kind' | 'save-state' | 'psp' | 'game' | 'archive' | 'program' | 'bios' | 'console' | 'no-sizes'
   | 'size' | 'notsave' | 'link' | 'limit-person' | 'limit-day' | 'limit-total' | 'age' | 'paused'
   | 'removed' | 'flagged' | 'consent'
+  | 'game-file' | 'game-size' | 'title' | 'players' | 'statements' | 'licence' | 'owner' | 'source' | 'blocked'
+  | 'listed' | 'mark' | 'own' | 'not-maker'
 
 /** The only sentences a reply may use. Nothing a person submitted is ever copied into them. */
 export const REASONS: Record<Code, string> = {
@@ -49,7 +51,20 @@ export const REASONS: Record<Code, string> = {
   paused: 'Publishing is paused right now.',
   removed: 'This file was removed from the library before, so it was refused.',
   flagged: 'The malware check flagged this file, so it was refused.',
-  consent: 'The malware check needs your consent for a new file. Please submit again with the box ticked.'
+  consent: 'The malware check needs your consent for a new file. Please submit again with the box ticked.',
+  'game-file': 'The game file is not a valid game for this console, so it was refused.',
+  'game-size': 'The game file is too small or too big for this console, so it was refused.',
+  title: 'The game title is not right. Use plain text, up to 200 letters, with no links.',
+  players: 'The number of players must be a whole number from 1 to 16.',
+  statements: 'Please tick every statement on the form.',
+  licence: 'The source repository does not have the licence you chose, or it is not public.',
+  owner: 'The source repository must belong to the account that sends the form.',
+  source: 'The source repository could not be found, so the game was refused.',
+  blocked: 'This game is on the list of known commercial games, so it was refused.',
+  listed: 'This exact file is already in the library, so nothing was added.',
+  mark: 'The form was not filled in correctly, so nothing was counted.',
+  own: 'The maker of a game cannot mark it, so nothing was counted.',
+  'not-maker': 'Only the maker of this game can take it down, so nothing was changed.'
 }
 
 export const LATER_TEXT = 'The check could not finish yet. A maintainer will look at it again.'

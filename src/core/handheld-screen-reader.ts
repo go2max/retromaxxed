@@ -1,16 +1,16 @@
 import { spawn } from 'node:child_process'
 import readerSource from '../../handheld/screen-reader.py?raw'
-import { checkFrameSpec, framePicture, FRAME_LIMITS, type FrameSpec, type Turn } from './handheld-screen-picture'
+import { checkFrameSpec, framePicture, type FrameSpec, type Turn } from './handheld-screen-picture'
 
 /**
- * One picture of the handheld's screen (issue #358, first step). The reader is a short Python script kept in
+ * One reader link to the handheld's screen (issue #358). The reader is a short Python script kept in
  * handheld/screen-reader.py. It is sent over the app's own SSH link on standard input, so nothing is written on the
- * handheld. It runs as root through sudo, changes nothing, and prints a header line and then the raw frame.
- * Not tried on a real handheld yet.
+ * handheld. The link stays open: each request (one newline) gets one picture, or one refusal that ends the link.
+ * The single picture and the live view both use this link. Not tried on a real handheld yet.
  */
 
-/** The command the handheld runs. The script comes in on standard input. */
-export const READER_COMMAND = 'sudo -n python3 -I -'
+/** The bootstrap the handheld runs: it reads the script's byte count, then the script, which then reads the requests. */
+export const READER_COMMAND = `sudo -n python3 -I -c 'import sys;n=int(sys.stdin.buffer.readline());exec(compile(sys.stdin.buffer.read(n),"screen-reader.py","exec"))'`
 export const READER_TIME_MS = 20_000
 export const HEADER_LIMIT_BYTES = 4096
 const STDERR_LIMIT = 4096
@@ -18,6 +18,8 @@ const NEWLINE = 0x0a
 
 /** What the reader says when it refuses, as its own short code. Each has one plain sentence below. */
 const READER_REFUSALS: Record<string, string> = {
+  'no-permission': 'The computer may not see the screen yet. On the handheld, open RetroMaxxed, choose "Let the computer see this screen" and say yes. Then start again here. Nothing was changed.',
+  'permission-expired': 'The 10 minutes on the handheld are over. On the handheld, choose "Let the computer see this screen" again, then start again here. Nothing was changed.',
   'no-drm': 'The handheld has no display device to read, so no picture was taken. Nothing was changed.',
   'no-kms': 'The handheld would not let the reader ask about its screen, so no picture was taken. Nothing was changed.',
   'no-plane': 'The handheld did not show a screen that the reader could read, so no picture was taken. Nothing was changed.',
@@ -29,6 +31,7 @@ const READER_REFUSALS: Record<string, string> = {
   rotation: 'The screen turns in more than one way, which this app cannot read yet. No picture was taken.',
   size: 'The screen buffer has a size this app does not expect. No picture was drawn.',
   'too-big': 'The screen is bigger than a handheld screen, so no picture was taken.',
+  'bad-request': 'The handheld did not understand the request. Nothing was changed.',
   timeout: 'The handheld did not finish the picture in time. Nothing was changed. Try again.',
   'read-failed': 'The handheld could not read its screen. Nothing was changed. Try again.'
 }
@@ -37,23 +40,14 @@ const LINK_MESSAGE = 'The connection to the handheld dropped before the picture 
 const NO_PYTHON = 'The handheld has no python3, so no picture can be taken. Nothing was changed.'
 const SUDO_PASSWORD = 'The handheld asks for a password for sudo, so no picture can be taken. Nothing was changed.'
 const BLACK = 'The picture is black. The screen may be off, or nothing is drawn on it yet. Nothing was saved.'
+const MISSING_SSH = 'ssh is not on this computer, so no picture can be taken. Install OpenSSH, then try again.'
+const BAD_PICTURE = 'The picture from the handheld could not be read. Nothing was drawn.'
 
-export type RunOutcome =
-  | { kind: 'exit'; code: number | null; stdout: Buffer; stderr: string }
-  | { kind: 'too-big' }
-  | { kind: 'stopped' }
-  | { kind: 'timeout' }
-  | { kind: 'missing' }
-
-export interface RunInput {
-  source: string
-  maxBytes: number
-  timeoutMs: number
-  signal: AbortSignal
+/** The bytes the link sends first: the script's length on a line, then the script. */
+export function bootstrapBytes(source: string): Buffer {
+  const body = Buffer.from(source, 'utf8')
+  return Buffer.concat([Buffer.from(`${body.length}\n`, 'ascii'), body])
 }
-
-/** Runs the reader. The real one runs ssh; tests pass a fake. */
-export type ReaderRun = (input: RunInput) => Promise<RunOutcome>
 
 export interface Header {
   spec: FrameSpec
@@ -119,88 +113,177 @@ export type PictureOutcome =
   | { ok: true; png: Buffer; width: number; height: number; notes: string[]; blended: boolean; turn: Turn }
   | { ok: false; message: string }
 
-/** Turns the reader's output into a picture. `extraTurn` is the Turn button's quarter turns, added to the plane's own turn. */
-export function pictureFromOutput(outcome: RunOutcome, extraTurn: Turn): PictureOutcome {
-  if (outcome.kind === 'stopped') return { ok: false, message: 'The picture was stopped. Nothing was changed.' }
-  if (outcome.kind === 'timeout') return { ok: false, message: READER_REFUSALS.timeout! }
-  if (outcome.kind === 'too-big') return { ok: false, message: READER_REFUSALS['too-big']! }
-  if (outcome.kind === 'missing') return { ok: false, message: 'ssh is not on this computer, so no picture can be taken. Install OpenSSH, then try again.' }
-  if (outcome.stderr.includes('password is required')) return { ok: false, message: SUDO_PASSWORD }
-  if (outcome.code === 127 || /python3: (command )?not found/.test(outcome.stderr)) return { ok: false, message: NO_PYTHON }
-  if (outcome.code === 255 || outcome.code === null) return { ok: false, message: LINK_MESSAGE }
-  const at = outcome.stdout.indexOf(NEWLINE)
-  if (at < 0 || at > HEADER_LIMIT_BYTES) return { ok: false, message: 'The picture from the handheld could not be read. Nothing was drawn.' }
-  const parsed = parseHeader(outcome.stdout.subarray(0, at).toString('utf8'))
-  if (!parsed.ok) {
-    return { ok: false, message: parsed.reason === 'bad-header' ? 'The picture from the handheld could not be read. Nothing was drawn.' : refusalMessage(parsed.reason) }
-  }
-  const { header } = parsed
-  const turn = ((header.spec.turn + extraTurn) % 360) as Turn
-  const spec: FrameSpec = { ...header.spec, turn }
-  const frame = outcome.stdout.subarray(at + 1)
-  const picture = framePicture(frame, spec)
+/** One answer from the reader: a picture, or a stop with one plain sentence (a refusal, a failure, or the person's stop). */
+export type LinkAnswer = { kind: 'picture'; header: Header; frame: Buffer } | { kind: 'stop'; message: string }
+
+/**
+ * One open link to the reader. `request` asks for one picture and waits for its answer. A stop ends the link.
+ * `close` ends the link cleanly: the reader sees the end of its input and exits.
+ */
+export interface ScreenLink {
+  request(timeoutMs: number): Promise<LinkAnswer>
+  close(): void
+}
+
+/** Opens a link. The real one runs ssh; tests pass a fake. */
+export type OpenScreenLink = (configPath: string, signal: AbortSignal) => ScreenLink
+
+/** The picture for one answer: the Turn button's quarter turns are added to the plane's own turn. Black is refused. */
+export function pictureOf(answer: { header: Header; frame: Buffer }, extraTurn: Turn, maxSide?: number): PictureOutcome {
+  const turn = ((answer.header.spec.turn + extraTurn) % 360) as Turn
+  const spec: FrameSpec = { ...answer.header.spec, turn }
+  const picture = framePicture(answer.frame, spec, maxSide === undefined ? undefined : { maxSide })
   if (!picture.ok) return { ok: false, message: picture.reason }
-  if (isBlackFrame(frame, header.spec)) return { ok: false, message: BLACK }
-  return { ok: true, png: picture.png, width: picture.width, height: picture.height, notes: header.notes, blended: header.blended, turn }
+  if (isBlackFrame(answer.frame, answer.header.spec)) return { ok: false, message: BLACK }
+  return { ok: true, png: picture.png, width: picture.width, height: picture.height, notes: answer.header.notes, blended: answer.header.blended, turn }
 }
 
-/** Takes one picture through `run`. Reads the screen only: nothing is kept, saved or sent here. */
-export async function takePicture(input: { run: ReaderRun; signal: AbortSignal; extraTurn: Turn }): Promise<PictureOutcome> {
-  const outcome = await input.run({ source: readerSource, maxBytes: HEADER_LIMIT_BYTES + FRAME_LIMITS.maxBytes + 1, timeoutMs: READER_TIME_MS, signal: input.signal })
-  return pictureFromOutput(outcome, input.extraTurn)
+/** Takes one picture over `link` and closes it. Reads the screen only: nothing is kept, saved or sent here. */
+export async function takePicture(input: { link: ScreenLink; extraTurn: Turn }): Promise<PictureOutcome> {
+  const answer = await input.link.request(READER_TIME_MS)
+  input.link.close()
+  if (answer.kind === 'stop') return { ok: false, message: answer.message }
+  return pictureOf(answer, input.extraTurn)
 }
 
-/** The real reader: ssh with the app's own config file, the script on standard input. Nothing is written on the handheld. */
-export function sshReaderRun(configPath: string): ReaderRun {
-  return ({ source, maxBytes, timeoutMs, signal }) =>
-    new Promise((resolve) => {
-      if (signal.aborted) return resolve({ kind: 'stopped' })
-      const args = ['-F', configPath, '-o', 'BatchMode=yes', 'handheld', READER_COMMAND]
-      const child = spawn('ssh', args, { shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-      const chunks: Buffer[] = []
-      const errors: Buffer[] = []
-      let size = 0
-      let errorSize = 0
-      let settled = false
-      const kill = () => {
-        try {
-          child.kill()
-        } catch {
-          /* already gone */
-        }
-      }
-      const finish = (outcome: RunOutcome) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        signal.removeEventListener('abort', onAbort)
-        resolve(outcome)
-      }
-      const onAbort = () => {
-        kill()
-        finish({ kind: 'stopped' })
-      }
-      const timer = setTimeout(() => {
-        kill()
-        finish({ kind: 'timeout' })
-      }, timeoutMs)
-      signal.addEventListener('abort', onAbort)
-      child.stdout.on('data', (chunk: Buffer) => {
-        size += chunk.length
-        if (size > maxBytes) {
-          kill()
-          finish({ kind: 'too-big' })
-        } else chunks.push(chunk)
-      })
-      child.stderr.on('data', (chunk: Buffer) => {
-        errorSize += chunk.length
-        if (errorSize <= STDERR_LIMIT) errors.push(chunk)
-      })
-      child.stdin.on('error', () => {
-        /* ssh went away before reading the script: the exit code says so */
-      })
-      child.stdin.end(source)
-      child.on('error', (error: NodeJS.ErrnoException) => finish(error.code === 'ENOENT' ? { kind: 'missing' } : { kind: 'exit', code: 255, stdout: Buffer.alloc(0), stderr: '' }))
-      child.on('close', (code) => finish({ kind: 'exit', code, stdout: Buffer.concat(chunks), stderr: Buffer.concat(errors).toString('utf8') }))
+/** A buffer that a stream fills. Reads a line or an exact number of bytes, and says so when the stream has ended. */
+class ByteQueue {
+  private buf: Buffer = Buffer.alloc(0)
+  private ended = false
+  private wake: (() => void) | null = null
+
+  constructor(stream: NodeJS.ReadableStream) {
+    stream.on('data', (chunk: Buffer) => {
+      this.buf = Buffer.concat([this.buf, chunk])
+      this.poke()
     })
+    stream.on('end', () => this.finish())
+    stream.on('error', () => this.finish())
+  }
+
+  get isEnded(): boolean {
+    return this.ended
+  }
+
+  finish(): void {
+    this.ended = true
+    this.poke()
+  }
+
+  private poke(): void {
+    const w = this.wake
+    this.wake = null
+    if (w) w()
+  }
+
+  private async until(test: () => boolean): Promise<void> {
+    while (!test() && !this.ended) await new Promise<void>((resolve) => (this.wake = resolve))
+  }
+
+  /** One line without its newline, or null when the stream ends first or the line is longer than `limit`. */
+  async line(limit: number): Promise<string | null> {
+    await this.until(() => this.buf.indexOf(NEWLINE) >= 0 || this.buf.length > limit)
+    const at = this.buf.indexOf(NEWLINE)
+    if (at < 0 || at > limit) return null
+    const text = this.buf.subarray(0, at).toString('utf8')
+    this.buf = this.buf.subarray(at + 1)
+    return text
+  }
+
+  /** Exactly `count` bytes, or null when the stream ends first. */
+  async take(count: number): Promise<Buffer | null> {
+    await this.until(() => this.buf.length >= count)
+    if (this.buf.length < count) return null
+    const out = this.buf.subarray(0, count)
+    this.buf = this.buf.subarray(count)
+    return out
+  }
+}
+
+/**
+ * The real link: ssh with the app's own config file, the bootstrap and the script on standard input. Each request is
+ * one newline. Nothing is written on the handheld. Stop (abort) kills ssh; a request that gets no answer in time does too.
+ */
+export function sshScreenLink(configPath: string, signal: AbortSignal): ScreenLink {
+  const args = ['-F', configPath, '-o', 'BatchMode=yes', 'handheld', READER_COMMAND]
+  const child = spawn('ssh', args, { shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const bytes = new ByteQueue(child.stdout)
+  let stderr = ''
+  let exitCode: number | null = null
+  let missing = false
+  let closed = false
+  let timedOut = false
+  child.stderr.on('data', (chunk: Buffer) => {
+    if (stderr.length < STDERR_LIMIT) stderr += chunk.toString('utf8')
+  })
+  child.stdin.on('error', () => {
+    /* ssh went away: the end of its output says so */
+  })
+  child.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') missing = true
+    bytes.finish()
+  })
+  const closed_ = new Promise<void>((resolve) =>
+    child.on('close', (code) => {
+      exitCode = code
+      bytes.finish()
+      resolve()
+    })
+  )
+  const kill = () => {
+    try {
+      child.kill()
+    } catch {
+      /* already gone */
+    }
+  }
+  signal.addEventListener('abort', kill, { once: true })
+  child.stdin.write(bootstrapBytes(readerSource))
+  const failure = (): string => {
+    if (missing) return MISSING_SSH
+    if (stderr.includes('password is required')) return SUDO_PASSWORD
+    if (exitCode === 127 || /python3: (command )?not found/.test(stderr)) return NO_PYTHON
+    return LINK_MESSAGE
+  }
+  const stopped = 'The picture was stopped. Nothing was changed.'
+  return {
+    async request(timeoutMs: number): Promise<LinkAnswer> {
+      if (closed || signal.aborted) return { kind: 'stop', message: stopped }
+      const timer = setTimeout(() => {
+        timedOut = true
+        kill()
+      }, timeoutMs)
+      try {
+        child.stdin.write('\n')
+        const line = await bytes.line(HEADER_LIMIT_BYTES)
+        if (line === null) {
+          await closed_
+          if (timedOut) return { kind: 'stop', message: READER_REFUSALS.timeout! }
+          if (signal.aborted) return { kind: 'stop', message: stopped }
+          return { kind: 'stop', message: failure() }
+        }
+        const parsed = parseHeader(line)
+        if (!parsed.ok) return { kind: 'stop', message: parsed.reason === 'bad-header' ? BAD_PICTURE : refusalMessage(parsed.reason) }
+        const frame = await bytes.take(parsed.header.spec.stride * parsed.header.spec.height)
+        if (frame === null) {
+          if (timedOut) return { kind: 'stop', message: READER_REFUSALS.timeout! }
+          return { kind: 'stop', message: signal.aborted ? stopped : BAD_PICTURE }
+        }
+        return { kind: 'picture', header: parsed.header, frame }
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+    close(): void {
+      if (closed) return
+      closed = true
+      try {
+        child.stdin.end()
+      } catch {
+        /* already closed */
+      }
+      const later = setTimeout(kill, 1000)
+      later.unref()
+    }
+  }
 }

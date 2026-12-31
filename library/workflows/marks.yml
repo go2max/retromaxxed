@@ -1,0 +1,79 @@
+# Copy this file to .github/workflows/marks.yml in the library repository (see docs/maintainers/open-the-library.md).
+# Every 30 minutes, when an issue is opened, and by hand: counts the testers' marks on games, and carries out the
+# take-downs the makers ask for. It shares the robot's queue, so it never runs at the same time as the share robot.
+name: Library marks and take-downs
+
+on:
+  issues:
+    types: [opened]
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: library-robot
+  queue: max
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  marks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      # Pinned to a full commit SHA (actions/checkout v4.2.2), the same as the weekly check.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+
+      # Pinned to a full commit SHA (actions/setup-node v4.4.0).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      # Writes the open mark and take-down forms to files. The text is only written to the files, never run.
+      - name: List open mark and take-down issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p robot-out
+          gh api --method GET "repos/${GH_REPO}/issues" -f labels=library-mark -f state=open -f sort=created -f direction=asc -f per_page=100 \
+            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login}]' > robot-out/mark-issues.json
+          gh api --method GET "repos/${GH_REPO}/issues" -f labels=library-takedown -f state=open -f sort=created -f direction=asc -f per_page=100 \
+            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login}]' > robot-out/takedown-issues.json
+
+      # Counts one mark per account, and sets each game's state by the rule. No key here.
+      - name: Count the marks (no key)
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: node robot/check-share.mjs marks
+
+      # Takes down the games whose maker asked. Their files are removed and their checksums kept on the removed list.
+      - name: Carry out take-downs (no key)
+        run: node robot/check-share.mjs takedown
+
+      # Commits only the library's own files, then pushes with the token. No force push.
+      - name: Save to the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git add --all -- index.json removed.json files state
+          if git diff --cached --quiet; then
+            echo "Nothing to save."
+            exit 0
+          fi
+          git -c user.name="library-robot" -c user.email="library-robot@users.noreply.github.com" commit -m "Library robot: marks and take-downs"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "HEAD:${GITHUB_REF_NAME}"
+
+      # Runs only after the push worked: posts the fixed replies and closes the forms.
+      - name: Reply and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node robot/check-share.mjs reply

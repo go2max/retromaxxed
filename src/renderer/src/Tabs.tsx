@@ -1,20 +1,21 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { nextTabIndex } from './tab-keys'
+import { useLanguage } from './i18n'
 
 export type TabId = 'overview' | 'games' | 'saves' | 'handheld' | 'play' | 'backup' | 'history' | 'logs' | 'tools' | 'files'
 
 /** The card's sections, in order. One list: the sidebar shows it under the open card; below 760 px a bar shows it. */
-const TABS: { id: TabId; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'games', label: 'Games' },
-  { id: 'saves', label: 'Saves' },
-  { id: 'handheld', label: 'Handheld' },
-  { id: 'play', label: 'Play' },
-  { id: 'backup', label: 'Backup' },
-  { id: 'history', label: 'History' },
-  { id: 'logs', label: 'Logs' },
-  { id: 'tools', label: 'Tools' },
-  { id: 'files', label: 'Hardware' }
+const TABS: { id: TabId; key: string }[] = [
+  { id: 'overview', key: 'page.overview' },
+  { id: 'games', key: 'page.games' },
+  { id: 'saves', key: 'page.saves' },
+  { id: 'handheld', key: 'page.handheld' },
+  { id: 'play', key: 'page.play' },
+  { id: 'backup', key: 'page.backup' },
+  { id: 'history', key: 'page.history' },
+  { id: 'logs', key: 'page.logs' },
+  { id: 'tools', key: 'page.tools' },
+  { id: 'files', key: 'page.hardware' }
 ]
 
 export const SECTION_IDS: readonly TabId[] = TABS.map((tab) => tab.id)
@@ -33,6 +34,7 @@ export function SectionTabs({
   vertical?: boolean
 }) {
   const buttons = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({})
+  const { t } = useLanguage()
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const next = nextTabIndex(event.key, index, TABS.length, vertical)
@@ -47,7 +49,7 @@ export function SectionTabs({
   return (
     <div
       role="tablist"
-      aria-label="Card sections"
+      aria-label={t('nav.cardSections')}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
       className={vertical ? 'section-list' : 'tablist'}
     >
@@ -67,7 +69,7 @@ export function SectionTabs({
           onClick={() => onChange(tab.id)}
           onKeyDown={(event) => onKeyDown(event, index)}
         >
-          {tab.label}
+          {t(tab.key)}
         </button>
       ))}
     </div>

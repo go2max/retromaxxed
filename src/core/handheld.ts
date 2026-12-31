@@ -37,7 +37,7 @@ import { applyHandheldEdits, type TextEdit } from './changes'
  */
 
 /** The version of the helper and of the scripts it installs. The scripts carry the same number on their "Version" line. */
-export const HELPER_VERSION = '1.0.0'
+export const HELPER_VERSION = '1.1.0'
 export const HELPER_FILE = 'RetroMaxxed.sh'
 const MARKER = 'RetroMaxxed'
 /** The entry and marker before 1.0.0. A card written by 0.1.0 still has them, so both count as ours. */

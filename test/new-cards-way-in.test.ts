@@ -209,15 +209,21 @@ describe('the way in: the screens say what they must', () => {
   const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 
   it('the start page has the three entries, the green button and the quiet practice link', () => {
+    // The translated entries: their words are in the English locale file, the entry's code uses the keys.
     const setup = read('src/renderer/src/setup/SetUp.tsx')
-    expect(setup).toContain('New cards for my handheld')
-    expect(setup).toContain('Set up my new cards')
-    expect(setup).toContain('Try it with practice cards first')
-    expect(setup).toContain('Put another system on a card')
-    expect(setup).toContain('Go on with my new cards')
-    expect(setup).toContain('Start over')
+    const en = JSON.parse(read('data/locales/en.json')) as Record<string, string>
+    expect(en['start.new.title']).toBe('New cards for my handheld')
+    expect(en['start.new.setUp']).toBe('Set up my new cards')
+    expect(en['start.new.practice']).toBe('Try it with practice cards first')
+    expect(en['start.older.button']).toBe('Put another system on a card')
+    expect(setup).toContain("t('start.new.setUp')")
+    expect(setup).toContain("t('start.older.button')")
+    // The steps saved half way stay English, in their own file.
+    const resume = read('src/renderer/src/setup/ResumeSteps.tsx')
+    expect(resume).toContain('Go on with my new cards')
+    expect(resume).toContain('Start over')
     // The older way's explanations sit behind their own entry.
-    expect(setup.indexOf('Put another system on a card')).toBeGreaterThan(setup.indexOf('Set up my new cards'))
+    expect(setup.indexOf("t('start.older.button')")).toBeGreaterThan(setup.indexOf("t('start.new.setUp')"))
   })
 
   it('the old "Choose a backup folder first" text is gone from the code', () => {

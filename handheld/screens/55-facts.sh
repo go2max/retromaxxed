@@ -291,6 +291,8 @@ facts_save() { # app version
 }
 
 screen_facts() {
+  # The emulator list for "Play together" is written here too (boot script, emulators). Nothing is shown for it.
+  "$BOOT_BIN" emulators >/dev/null 2>&1 || true
   if facts_save "$APP_VERSION"; then
     ui_textbox "Facts for the project" "$CARD/$FACTS_FILE"
     ui_msg "The file is on the games card, in the rk3326-studio folder. Open the desktop app to copy it. Nothing was sent."

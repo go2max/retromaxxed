@@ -19,6 +19,7 @@ import type { LedgerItem } from '../core/ledger'
 import { readHandheldCopies, planHandheldRestore, applyHandheldRestore, type CopyPick } from '../core/handheld-copies'
 import { registerShareHandlers } from './save-share'
 import { registerLibraryHandlers } from './library'
+import { registerIndieHandlers } from './indie-library'
 
 /*
  * The Saves tab's handlers. The window sends ids and save keys only, never paths. Putting saves back shares the busy
@@ -179,6 +180,7 @@ function progressSender(sender: WebContents, channel: string) {
 export function registerSaveHandlers(deps: SavesDeps): void {
   registerShareHandlers(deps)
   registerLibraryHandlers(deps)
+  registerIndieHandlers(deps)
   ipcMain.handle('saves:view', async (_event: IpcMainInvokeEvent, id: unknown): Promise<SavesView | null> => {
     const drive = await deps.readDrive(id)
     const vault = drive && deps.vaultFor(drive)

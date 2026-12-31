@@ -37,6 +37,7 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [Make a games card](games-card.md) Set up one card for games only. Erases that card.
 - [Pictures on the card](pictures.md) The start-up picture, and making big pictures smaller.
 - [Ports](ports.md) What is on the card, and backing up or setting aside a port.
+- [Community tools](community-tools.md) Checked scripts you read before copying them to the card.
 - [The map of the card](card-map.md) The parts of a card, in order and to scale. It only looks.
 - [Download a system in the app](download-system.md) Get the system's image from its project, and check it.
 
@@ -57,6 +58,7 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 ## Everyday tasks
 
 - [Find a game](find-games.md) Search and filter the games on your card.
+- [Play together on two handhelds](play-together.md) Check two handhelds can play one game together, and see the steps. Not tried on two handhelds yet.
 - [Use the computer's internet over the USB cable](computer-internet.md) For a handheld with no Wi-Fi. Off by default, and nothing is kept.
 - [Keep copies of your saves on this computer](save-copies.md) Put back an older save if one goes wrong.
 - ["Is this the card called ...?"](card-name-question.md) Answer once, so saves go back to the right card.

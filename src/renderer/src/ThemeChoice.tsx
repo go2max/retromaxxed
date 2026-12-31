@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
 import { THEME_CHOICES, type ThemeChoice } from '../../core/theme'
 import { LOOK_VARIABLES, LOOKS, findLook, lookProperties } from '../../core/looks'
+import { useLanguage } from './i18n'
 
-const LABELS: Record<'system' | 'light' | 'dark', string> = { system: 'System', light: 'Light', dark: 'Dark' }
+const LABEL_KEYS: Record<'system' | 'light' | 'dark', string> = { system: 'settings.system', light: 'settings.light', dark: 'settings.dark' }
 
 /**
  * Puts the chosen colours on the page. System, Light and Dark keep the light-dark() colours in styles.css; a look sets its
@@ -40,6 +41,7 @@ export function ThemeChoiceControl() {
   // The saved choice was read before the page was drawn (preload), so it is known at once.
   const [choice, setChoice] = useState<ThemeChoice>(() => window.studio.theme.initial)
   const [problem, setProblem] = useState<string | null>(null)
+  const { t } = useLanguage()
   const groupName = useId()
   const looksName = useId()
   const labelId = useId()
@@ -53,30 +55,30 @@ export function ThemeChoiceControl() {
     window.studio.theme.set(next).catch(() => {
       setChoice(before)
       if (before) showTheme(before)
-      setProblem("Couldn't save your colour choice. It stays as it was.")
+      setProblem(t('settings.colourFailed'))
     })
   }
 
   return (
     <div className="theme-choice">
       {/* Read as the group's name; the Settings part shows "Colours and looks" as the one visible heading. */}
-      <p id={labelId} className="sr-only">Colours</p>
+      <p id={labelId} className="sr-only">{t('settings.colours')}</p>
       <fieldset className="segmented" aria-labelledby={labelId}>
         {THEME_CHOICES.map((value) => (
           <label key={value}>
             <input type="radio" name={groupName} value={value} checked={choice === value} onChange={() => pick(value)} />
-            <span>{LABELS[value]}</span>
+            <span>{t(LABEL_KEYS[value])}</span>
           </label>
         ))}
       </fieldset>
       {/* Folded, so the list doesn't push the page away; open when one of them is in use. */}
       <details className="looks" open={LOOKS.some((look) => look.id === choice) || undefined}>
         <summary id={looksLabelId} className="looks-head">
-          More looks
+          {t('settings.moreLooks')}
         </summary>
         <fieldset className="look-list" aria-labelledby={looksLabelId}>
           {LOOKS.map((look) => (
-            <label key={look.id} className={`look-option${choice === look.id ? ' on' : ''}`} title={look.description}>
+            <label key={look.id} className={`look-option${choice === look.id ? ' on' : ''}`} title={t(`look.${look.id}.description`)}>
               <input
                 type="radio"
                 name={looksName}
@@ -87,7 +89,7 @@ export function ThemeChoiceControl() {
               <LookPreview colours={look.colours} />
               <span className="look-text">
                 <span className="look-name">{look.name}</span>
-                <span className="look-hidden">{look.description}</span>
+                <span className="look-hidden">{t(`look.${look.id}.description`)}</span>
               </span>
             </label>
           ))}

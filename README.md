@@ -137,6 +137,10 @@ Screenshots of the app and photos of people's handhelds live in the [photobook](
 
 RetroMaxxed is maintained by [go2max](https://github.com/go2max). It's an independent community project, not connected to any handheld maker, seller or firmware project.
 
+## Code signing policy
+
+The downloads aren't signed yet. [How signing will work, and what the app sends](docs/code-signing-policy.md).
+
 ## License
 
 RetroMaxxed is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license. The libraries, programs and data it uses, with their licences, are listed in [CREDITS.md](CREDITS.md).

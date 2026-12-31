@@ -10,7 +10,8 @@ import {
   type BackupFacts,
   type FolderFact,
   type Holder,
-  type KeptReport
+  type KeptReport,
+  type Words
 } from '../core/kept-backups'
 import { loadCards, type RememberedCard } from '../core/my-cards'
 import { fingerprintOfSizes, savesFolderFacts, savesFolders } from '../core/save-vault'
@@ -34,7 +35,7 @@ async function loadRecords(dir: string): Promise<{ cards: RememberedCard[]; unre
 
 async function readAll(dir: string, vault: string): Promise<Read> {
   const { cards, unreadable } = await loadRecords(dir)
-  const notes: string[] = []
+  const notes: Words[] = []
   if (unreadable.length > 0) notes.push(recordsUnreadableWords(unreadable.length))
   const holders: Holder[] = cards.map((c) => ({
     id: c.id,

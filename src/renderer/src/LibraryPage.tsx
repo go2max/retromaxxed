@@ -3,7 +3,8 @@ import type { LibraryRow } from '../../core/shared-library'
 import type { MineLine } from '../../preload/library-api'
 import { matchesText } from '../../core/search'
 import { formatSize } from './format'
-import { openedPanelFor, type ShareState } from './SaveShare'
+import { VIRUS_NOTICE, openedPanelFor, type ShareState } from './SaveShare'
+import { INDIE_OPEN, IndieGamesList } from './IndieGames'
 import './library-page.css'
 
 /*
@@ -67,6 +68,7 @@ export function LibraryPage({ driveId, share, onClose }: { driveId: string; shar
     <section className="section library-page" aria-labelledby="library-title">
       <h2 id="library-title">Shared saves library</h2>
       <p className="muted">This page goes online only when you open it or press Refresh. Nothing is sent from this app.</p>
+      <p className="muted">{VIRUS_NOTICE}</p>
       <p className="share-buttons">
         <button className="outline" onClick={() => void refresh()} disabled={state.kind === 'loading'}>
           {state.kind === 'loading' ? 'Looking…' : 'Refresh'}
@@ -115,6 +117,8 @@ export function LibraryPage({ driveId, share, onClose }: { driveId: string; shar
       )}
 
       {message && <p className="callout">{message}</p>}
+
+      {INDIE_OPEN && <IndieGamesList driveId={driveId} />}
 
       <h3>My submissions</h3>
       <p className="muted">What this computer sent, kept here only. Each status is looked up when this page opens.</p>

@@ -1,0 +1,98 @@
+# Copy this file to .github/ISSUE_TEMPLATE/game.yml in the library repository (see docs/maintainers/open-the-library.md).
+# A developer's own open-source game. The robot checks it; testers play it before it is listed.
+name: Share my open-source game
+description: Give your own finished, free, open-source game to the library. Only for games made by you or with your clear permission.
+labels: ["library-game"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Only complete, free, open-source games for the consoles listed. No demos, no trials, no "buy the full version", no ads, no tracking, no accounts.
+        Send a new version as a new form: it is checked again from the start, and the old one stays until the new one passes.
+  - type: dropdown
+    id: console
+    attributes:
+      label: Console
+      options:
+        - Game Boy
+        - Game Boy Color
+        - Game Boy Advance
+        - NES
+        - Mega Drive
+    validations:
+      required: true
+  - type: input
+    id: title
+    attributes:
+      label: Game title
+      description: Up to 200 letters.
+    validations:
+      required: true
+  - type: input
+    id: players
+    attributes:
+      label: Number of players
+      description: A whole number from 1 to 16.
+    validations:
+      required: true
+  - type: dropdown
+    id: licence
+    attributes:
+      label: Licence
+      description: The licence of the code, pictures and sound. Each must be open.
+      options:
+        - MIT
+        - Apache-2.0
+        - BSD-2-Clause
+        - BSD-3-Clause
+        - ISC
+        - Zlib
+        - MPL-2.0
+        - GPL-2.0-only
+        - GPL-2.0-or-later
+        - GPL-3.0-only
+        - GPL-3.0-or-later
+        - LGPL-3.0-or-later
+        - CC0-1.0
+        - Unlicense
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source link
+      description: The public GitHub repository, in the form https://github.com/owner/name.
+    validations:
+      required: true
+  - type: input
+    id: picture
+    attributes:
+      label: Picture link
+      description: Optional. A link to a picture of the game's title screen, inside the same repository.
+  - type: textarea
+    id: file
+    attributes:
+      label: Game file
+      description: Drag the game file into this box. Keep only the one link GitHub adds.
+    validations:
+      required: true
+  - type: checkboxes
+    id: statements
+    attributes:
+      label: Statements
+      options:
+        - label: The game is mine, or I have clear permission from the person who made it
+          required: true
+        - label: The source is open and its licence is the one I chose
+          required: true
+        - label: The game is complete: no demo, no trial, no locked part
+          required: true
+        - label: The game has no ads, no tracking and no accounts
+          required: true
+  - type: checkboxes
+    id: malware
+    attributes:
+      label: Malware check
+      options:
+        - label: I agree that the game file is sent to VirusTotal and to its partners, who check it for viruses
+          required: true

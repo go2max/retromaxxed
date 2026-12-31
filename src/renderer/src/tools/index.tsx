@@ -42,6 +42,8 @@ export interface ToolScreen {
   /** One plain sentence. */
   summary: string
   group: 'Tidy up' | 'Games' | 'Pictures and sound' | 'Check and repair' | 'Handheld'
+  /** When this returns false, the tool is not listed at all. Omitted: always listed. */
+  shown?: () => boolean
   Screen: ComponentType<ToolScreenProps>
 }
 
@@ -50,6 +52,7 @@ const modules = import.meta.glob<{ tool: ToolScreen }>('./*/tool.tsx', { eager: 
 const GROUPS: ToolScreen['group'][] = ['Check and repair', 'Tidy up', 'Games', 'Pictures and sound', 'Handheld']
 const tools = Object.values(modules)
   .map(({ tool }) => tool)
+  .filter((tool) => tool.shown?.() ?? true)
   .sort((a, b) => a.title.localeCompare(b.title))
 
 /** A plain sentence for a result that isn't ok. A card's own "don't write" sentence (from the main process) comes first. */

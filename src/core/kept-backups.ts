@@ -1,4 +1,4 @@
-import { cardSizeWords } from './card-name'
+import { formatSize, type LanguageId } from './i18n'
 import type { BackupCheck } from './types'
 
 /*
@@ -13,6 +13,23 @@ import type { BackupCheck } from './types'
  *   takes it. Several cards of those sizes can't be told apart, so their backups are shown ONCE, in one "One of these
  *   cards" row, with the names of those cards.
  */
+
+/**
+ * A sentence for the window to say: a key in data/locales and its values. Core never writes English here. A value
+ * `{ bytes }` is a size, and is formatted for the language by plainValues().
+ */
+export interface Words {
+  key: string
+  values?: Record<string, string | number | { bytes: number }>
+}
+
+/** The values with sizes written out for the language. Pass the result to t() with the key. */
+export function plainValues(values: Words['values'], lang: LanguageId): Record<string, string | number> | undefined {
+  if (!values) return undefined
+  return Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [name, typeof value === 'object' ? formatSize(value.bytes, lang) : value])
+  )
+}
 
 /** What the disk says about one backup. `fingerprint` is the card's sizes hash, computed by the main process. */
 export interface BackupFacts {
@@ -52,7 +69,7 @@ export interface KeptRow {
   id: string
   kind: 'mine' | 'not-mine' | 'one-of'
   /** The row's first line. */
-  heading: string
+  heading: Words
   /** For "one-of": the names of the cards this row may be. */
   candidates: string[]
   /** The card's name as its own backup says, when it is not in My cards. */
@@ -68,13 +85,13 @@ export interface KeptRow {
   saves: number | null
   savesBytes: number | null
   /** Plain sentences, one per thing that couldn't be read for this row. */
-  problems: string[]
+  problems: Words[]
 }
 
 export interface KeptReport {
   rows: KeptRow[]
   /** Plain sentences for the whole page. */
-  notes: string[]
+  notes: Words[]
   /** True when the backup place can't be used at all. */
   noPlace: boolean
 }
@@ -152,15 +169,17 @@ export function groupKept(holders: Holder[], backups: BackupFacts[], folders: Fo
     const cardName = acc.holder?.name ?? first?.cardName ?? acc.folder?.cardName ?? null
     const size = first?.cardSize ?? null
     items.set(acc.id, newest)
-    const heading =
+    const heading: Words =
       acc.kind === 'mine'
-        ? (acc.holder?.name ?? 'Card')
+        ? { key: 'backups.headingMine', values: { name: acc.holder?.name ?? 'Card' } }
         : acc.kind === 'one-of'
-          ? `One of these cards: ${acc.candidates.join(', ')}.`
-          : `A card that isn't in My cards${size !== null ? `, ${cardSizeWords(size)}` : ''}`
-    const problems: string[] = []
-    if (acc.folderProblem) problems.push("The kept saves for this card couldn't be read, so they are not counted.")
-    if (acc.kind === 'one-of') problems.push("Backups made before this version don't say which.")
+          ? { key: 'backups.headingOneOf', values: { names: acc.candidates.join(', ') } }
+          : size !== null
+            ? { key: 'backups.headingNotMineSize', values: { size: { bytes: size } } }
+            : { key: 'backups.headingNotMine' }
+    const problems: Words[] = []
+    if (acc.folderProblem) problems.push({ key: 'backups.problemSaves' })
+    if (acc.kind === 'one-of') problems.push({ key: 'backups.problemOneOf' })
     rows.push({
       id: acc.id,
       kind: acc.kind,
@@ -181,52 +200,44 @@ export function groupKept(holders: Holder[], backups: BackupFacts[], folders: Fo
   return { rows, items }
 }
 
-/** Plain sentence for the whole page when the backup folder itself can't be read. */
-export const BACKUP_FOLDER_UNREADABLE = "The backup folder couldn't be read, so the backups in it are not listed. The other cards are still shown."
-
-/** Plain sentence when the saves folder of this computer can't be read. */
-export const SAVES_FOLDER_UNREADABLE = "The kept saves folder couldn't be read, so the kept saves are not listed."
-
-/** Plain sentence when the backup place can't be used at all. */
-export const NO_PLACE = "The backup place isn't ready on this computer, so backups and kept saves can't be read."
+/** Sentences for the whole page. */
+export const BACKUP_FOLDER_UNREADABLE: Words = { key: 'backups.folderUnreadable' }
+export const SAVES_FOLDER_UNREADABLE: Words = { key: 'backups.savesUnreadable' }
+export const NO_PLACE: Words = { key: 'backups.noPlace' }
 
 /** Plain sentence when some remembered card records can't be read (they are left where they are). */
-export function recordsUnreadableWords(count: number): string {
-  return count === 1
-    ? "One card's record couldn't be read, so that card is not shown here. Its record is kept as it is."
-    : `${count} cards' records couldn't be read, so those cards are not shown here. Their records are kept as they are.`
+export function recordsUnreadableWords(count: number): Words {
+  return { key: 'backups.recordsUnreadable', values: { count } }
 }
 
 /** Plain sentence when some backup files couldn't be read, so they belong to no row. */
-export function unmatchedWords(count: number): string | null {
-  if (count === 0) return null
-  return count === 1
-    ? "One backup file couldn't be read, so it is not in this list."
-    : `${count} backup files couldn't be read, so they are not in this list.`
+export function unmatchedWords(count: number): Words | null {
+  return count === 0 ? null : { key: 'backups.unmatched', values: { count } }
 }
 
 /** How to get a backup back. Saves go to any card in the reader; start-up files are stricter. */
-export const PUT_BACK_LINE =
-  'To get saves back, put any card in, open it, press Backup, then Put saves back. Start-up files belong to one card, so for a card of another size the app asks a second time.'
+export const PUT_BACK_LINE: Words = { key: 'backups.putBack' }
 
 /** The page when nothing is kept: one sentence and how to make the first backup. */
-export const EMPTY_WORDS = {
-  sentence: 'Nothing is backed up or kept on this computer yet.',
-  how: 'To make the first backup, put a card in, open it, and press Backup.'
+export const EMPTY_WORDS: { sentence: Words; how: Words } = {
+  sentence: { key: 'backups.emptySentence' },
+  how: { key: 'backups.emptyHow' }
 }
 
 /** The words under one backup after its check. Never "fine" for a backup that couldn't be read. */
-export function checkWordsOf(result: BackupCheck): string {
+export function checkWordsOf(result: BackupCheck): Words {
   switch (result.status) {
     case 'good':
-      return result.files === 1 ? 'Checked: the one file in it matches its list.' : `Checked: all ${result.files} files match their list.`
+      return { key: 'backups.checkGood', values: { count: result.files } }
     case 'damaged':
-      return `Damaged: ${result.problems[0] ?? "some files don't match their list."}`
+      return result.problems[0] !== undefined
+        ? { key: 'backups.checkDamaged', values: { problem: result.problems[0] } }
+        : { key: 'backups.checkDamagedNone' }
     case 'no-record':
-      return "Can't be checked: this backup has no list inside it, so there is nothing to compare its files with."
+      return { key: 'backups.checkNoRecord' }
     case 'missing':
-      return 'Not found any more. Nothing was decided about it.'
+      return { key: 'backups.checkMissing' }
     case 'stopped':
-      return 'Stopped. Nothing was decided about this backup.'
+      return { key: 'backups.checkStopped' }
   }
 }

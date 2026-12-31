@@ -70,6 +70,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `Saves.tsx` | (top level) | 2 text, 1 select / 1 checkbox, 1 text, 1 select | 67, 230, 319 / 83, 248, 435 | Typed by the person Typed by the person. The copy to keep (the card's or the one kept here) is a choice of buttons: filled in only when the dates can be trusted, else both are shown and asked. See the save rules below. | Nothing is filled in yet The dates can't be trusted (the handheld's clock), so both copies are shown and the person picks. **Always asked** (replace): no suggestion in either way. |
 | `StartUpRestore.tsx` | (top level) | 1 checkbox | 167 | Typed by the person | Nothing is filled in yet |
 | `ThemeChoice.tsx` | (top level) | 1 radio | 59 | Typed by the person | Nothing is filled in yet |
+| `Settings.tsx` | (top level) | 1 radio group (the language) | in the Language part | Typed by the person: the language is chosen by the person. The computer's language is only offered as a choice ("Use …"), never switched to | Nothing is filled in. The language is never changed by itself |
 | `help-level/FilledIn.tsx` | help-level | 1 text | 17 | Typed by the person | Nothing is filled in yet |
 | `help-level/HelpLevelControl.tsx` | help-level | 1 radio | 18 | Typed by the person | Nothing is filled in yet |
 | `handheld/ConsoleMenu.tsx` | handheld | 2 checkbox, 1 radio | 158, 175, 199 | Typed by the person | Nothing is filled in yet |
@@ -87,6 +88,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person. The system choice (step 2, buttons, no typed field): the card's board, in "Do it for me" only, when exactly one system lists it as tested | Asked when the board is unknown, when two systems or only untested ones list it, and in "Let me decide" |
 | `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet **Always asked** (replace): no suggestion in either way. |
 | `my-cards/MyCards.tsx` | my-cards | 1 search, 1 text | 238, 416 | Typed by the person | Nothing is filled in yet |
+| `tools/play-together/tool.tsx` | tools | 2 select | 2 | Nothing is filled in. Both the second card and the game start empty, and the person chooses each one | Never filled in: both are chosen by the person |
 | `tools/index.tsx` | tools | 1 text | 120 | Typed by the person | Nothing is filled in yet |
 | `tools/game-picker/tool.tsx` | tools | 1 search, 3 text, 1 number, 2 checkbox | 132, 306, 352, 431, 435, 441, 447 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/tool.tsx` | tools | 1 text | 194 | Typed by the person | Nothing is filled in yet |
@@ -126,6 +128,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/collections/tool.tsx` | tools | 1 text, 2 radio, 1 select, 1 search | 255, 272, 275, 283, 299 | Typed by the person | Nothing is filled in yet |
 | `tools/patches/tool.tsx` | tools | 2 text | 158, 227 | Typed by the person | Nothing is filled in yet |
 | `LibraryPage.tsx` | (top level) | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `IndieGames.tsx` | (top level) | 1 choice (It works / There is a problem) | — | The handheld's name is not known to the app, so it says "not known to the app". The system is the app's version and this computer's system | Nothing is sent by the app. The tester words are shown before the form opens, and the person submits the form on GitHub |
 | `format/FormatCardScreen.tsx` | format | 4 checkbox or text, 1 text (name of the games card) | 165, 195, 254, 259 | The games card's name, ROMS2 for a second card, from the system's own warnings (`cardPlanFor`), with the reason and a Change button. Backup and the erase confirmation are never filled in | Erasing a card is always typed by the person; the name is asked when the system's warnings don't say **Always asked** (erase): no suggestion in either way. |
 | `games/CollectionFromFilter.tsx` | games | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `games/FilterPanel.tsx` | games | 20 text, numeric | — | Typed by the person | Nothing is filled in yet |
@@ -144,6 +147,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/handheld-wifi-saves/compare-part.tsx` | tools | 1 text (address, optional), 1 checkbox (save states), 1 radio pair per save changed on both sides | The address the handheld reported on the card, as for Copy saves. Save states are unticked. No radio is picked | The person presses Compare the saves, then Yes. A save changed on both sides is left alone until the person picks one for it |
 | `tools/ssh-switch/tool.tsx` | tools | 1 checkbox, 1 text (address) | — | Nothing is filled in. The address is typed; the switch is never on by default and is confirmed with a tick | Always typed or ticked by the person: turning it on opens the handheld to the network |
 | `tools/theme-video/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `tools/community-tools/tool.tsx` | tools | 1 checkbox ("I know this card runs one of these systems.") | shown only after **Check the download**, when the system warning is given | Nothing is filled in. The app can't read ArkOS or dArkOS from a card yet, so it never ticks it | Never filled in: the person must tick it; without the tick, **Yes, copy it to the card** is refused |
 
 ## The handheld app's questions
 
@@ -271,6 +275,10 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/47-computer-internet.sh` | … B also stops it. Not tried on a real handheld yet. |
 | `handheld/screens/47-computer-internet.sh` | Check again |
 | `handheld/screens/47-computer-internet.sh` | Stop |
+| `handheld/screens/48-let-computer-see.sh` | Let the computer see this screen for 10 minutes? It can then take pictures of it. Everything on the screen is visible to it, including typed text and Wi-Fi passwords. Nothing is recorded here. Stop, or a restart, takes it back. |
+| `handheld/screens/48-let-computer-see.sh` | The computer could not be allowed to see the screen. Nothing was changed. |
+| `handheld/screens/48-let-computer-see.sh` | The computer can see this screen until … and no later. Stop takes it back now. B also stops it. |
+| `handheld/screens/48-let-computer-see.sh` | The computer can no longer see this screen. |
 | `handheld/app.sh` | A newer RetroMaxxed is on the card (…). Update the start-up parts now? |
 | `handheld/app.sh` | Updated. The new version takes effect at the next start. |
 | `handheld/app.sh` | The update did not finish. … Try again from the menu. |

@@ -61,4 +61,10 @@ export function collectProblems(pages: GuidePage[]): Problem[]
 export function searchPages(entries: SearchEntry[], query: string): SearchHit[]
 export function pageHtml(page: GuidePage & { slug: string }, pages: { slug: string; title: string }[]): string
 export function searchScript(): string
-export function buildSite(outDir: string, guideDir?: string): number
+export interface SiteOptions {
+  showCommunity?: boolean
+}
+export const COMMUNITY_GUIDE: string
+export function communityShown(listFile?: string): boolean
+export function helpMarkdown(helpDir?: string, options?: SiteOptions): string
+export function buildSite(outDir: string, guideDir?: string, options?: SiteOptions): number

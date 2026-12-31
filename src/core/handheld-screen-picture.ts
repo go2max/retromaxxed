@@ -89,17 +89,21 @@ export type PictureResult = { ok: true; png: Buffer; width: number; height: numb
  * The frame as the screen shows it, as a PNG. A quarter turn swaps the width and the height.
  * Refuses when the frame is shorter than its size says: a short read is never drawn as a picture.
  */
-export function framePicture(frame: Buffer, spec: FrameSpec): PictureResult {
+export function framePicture(frame: Buffer, spec: FrameSpec, options?: { maxSide?: number }): PictureResult {
   const check = checkFrameSpec(spec)
   if (!check.ok) return check
   if (frame.length < check.bytes) {
     return { ok: false, reason: 'The picture from the handheld is shorter than its size says, so it was not drawn.' }
   }
   const sideways = spec.turn === 90 || spec.turn === 270
-  const width = sideways ? spec.height : spec.width
-  const height = sideways ? spec.width : spec.height
+  const fullWidth = sideways ? spec.height : spec.width
+  const fullHeight = sideways ? spec.width : spec.height
+  // A smaller picture (the live view) keeps every n-th pixel. Without maxSide the picture is the whole frame.
+  const step = options?.maxSide ? Math.max(1, Math.ceil(Math.max(fullWidth, fullHeight) / options.maxSide)) : 1
+  const width = Math.ceil(fullWidth / step)
+  const height = Math.ceil(fullHeight / step)
   const png = makePng(width, height, (x, y) => {
-    const [sx, sy] = sourceOf(spec.turn, spec.width, spec.height, x, y)
+    const [sx, sy] = sourceOf(spec.turn, spec.width, spec.height, x * step, y * step)
     return storedPixel(frame, spec, sx, sy)
   })
   return { ok: true, png, width, height }

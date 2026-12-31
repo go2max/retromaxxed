@@ -128,7 +128,7 @@ describe('the bundled app', () => {
     }
     // Every screen is in the app, and the menu is filled in the order of the file names.
     const entries = [...app.matchAll(/^screen_entry "([^"]+)" (\S+)$/gm)].map((m) => m[1])
-    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Bring back a save', "Use the computer's internet", 'Status', 'Facts for the project', 'Find a game', 'Test this handheld', 'Find duplicates'])
+    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Bring back a save', "Use the computer's internet", 'Let the computer see this screen', 'Status', 'Facts for the project', 'Find a game', 'Test this handheld', 'Find duplicates'])
   })
 })
 

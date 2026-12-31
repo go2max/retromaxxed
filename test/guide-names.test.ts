@@ -91,7 +91,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 /** The source text the window and the main process use, plus the app's data files, joined once. */
-const allSource = [...sourceFiles(SRC), join(ROOT, 'data/handheld-presets.json'), join(ROOT, 'data/handheld-settings.json')]
+const allSource = [...sourceFiles(SRC), join(ROOT, 'data/handheld-presets.json'), join(ROOT, 'data/handheld-settings.json'), join(ROOT, 'data/locales/en.json')]
   .map((path) => readFileSync(path, 'utf8'))
   .join('\n')
 

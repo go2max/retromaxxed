@@ -2585,6 +2585,55 @@ probe_wifi() {
     && mv -f -- "$tmp" "$WIFI_CHECK" || rm -f -- "$tmp"
 }
 
+# ---- Emulators for "Play together" (issue #128): RetroArch and the netplay cores, by size and SHA-256 ----
+# Written at each start, after the Wi-Fi check, and by Facts for the project. Read only on the handheld: it looks at
+# the program and core files, and writes one plain text file, rk3326-studio/state/emulators.txt. A file is hashed again
+# only when its size or time changed (the cache is state/emulators-cache.txt). The version is asked for with a 2-second
+# limit, and "-" when the program does not say one. Paths are never written: only names, sizes, hashes and versions.
+EMU_FILE="$STATE/emulators.txt"
+EMU_CACHE="$STATE/emulators-cache.txt"
+EMU_PROGRAM="$FS/opt/retroarch/bin/retroarch"
+EMU_CORE_DIR="$FS/home/ark/.config/retroarch/cores"
+# The cores the netplay check compares. dArkOS's netplay.sh takes the core from the menu, so this list is a choice
+# (see docs/maintainers/netplay-findings.md), to be checked on a handheld.
+EMU_CORES="gpsp mgba snes9x picodrive fceumm gambatte genesis_plus_gx pcsx_rearmed"
+
+# One line: name kind state size sha256 version. $3 is "found", "missing" or "unreadable". The hash comes from the cache when
+# the size and time match; a new cache line is written to the temporary cache file $EMU_CACHE.tmp.
+emu_info() { # name kind file
+  local name="$1" kind="$2" f="$3" size mtime sha="-" ver="-" cached
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then echo "$name $kind missing 0 - -"; return 0; fi
+  if [ -L "$f" ] || [ ! -f "$f" ]; then echo "$name $kind unreadable 0 - -"; return 0; fi
+  size=$(stat -c %s -- "$f" 2>/dev/null); mtime=$(stat -c %Y -- "$f" 2>/dev/null)
+  case "$size$mtime" in ''|*[!0-9]*) echo "$name $kind unreadable 0 - -"; return 0 ;; esac
+  cached=$(awk -v n="$name" -v s="$size" -v m="$mtime" '$1 == n && $2 == s && $3 == m { print $4; exit }' "$EMU_CACHE" 2>/dev/null)
+  if [ -n "$cached" ] && [ "${#cached}" = 64 ]; then
+    sha="$cached"
+  else
+    sha=$(sha256sum -- "$f" 2>/dev/null | cut -c 1-64)
+    case "$sha" in ????????????????????????????????????????????????????????????????) ;; *) echo "$name $kind unreadable 0 - -"; return 0 ;; esac
+  fi
+  printf '%s %s %s %s\n' "$name" "$size" "$mtime" "$sha" >> "$EMU_CACHE.tmp" 2>/dev/null
+  if [ "$kind" = program ] && command -v timeout >/dev/null 2>&1; then
+    ver=$(timeout -s KILL 2 "$f" --version 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9 ._+-' | cut -c 1-40)
+    ver="${ver:--}"
+  fi
+  echo "$name $kind found $size $sha $ver"
+}
+
+probe_emulators() {
+  local tmp="$EMU_FILE.tmp" c
+  mkdir -p -- "$STATE" 2>/dev/null || return 0
+  : > "$EMU_CACHE.tmp" 2>/dev/null || return 0
+  {
+    printf 'format=1\ntime=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    emu_info retroarch program "$EMU_PROGRAM"
+    for c in $EMU_CORES; do emu_info "$c" core "$EMU_CORE_DIR/${c}_libretro.so"; done
+  } > "$tmp" 2>/dev/null && mv -f -- "$tmp" "$EMU_FILE" || rm -f -- "$tmp"
+  mv -f -- "$EMU_CACHE.tmp" "$EMU_CACHE" 2>/dev/null || rm -f -- "$EMU_CACHE.tmp"
+  return 0
+}
+
 # ---- Status for the app ----
 
 # The system's own name: the title line of the plymouth theme file, when it is a plain file with a title that
@@ -3956,6 +4005,7 @@ after_stage() {
   # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
   probe_wifi
   stage_stop after:wifi
+  probe_emulators
   apply_ssh
   stage_stop after:ssh
   retro_stage
@@ -4417,6 +4467,7 @@ case "${1:-}" in
   after) after_stage ;;
   undo) restore_matching '*'; dup_undo_all; rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"; ssh_after_undo; rm -f -- "$RETRO_REQUEST"; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
+  emulators) probe_emulators ;;
   copy-saves) copy_saves "${2:-full}" ;;
   save-list) save_list ;;
   save-restore) restore_copy "${2:-}" "${3:-}" "${4:-}" ;;

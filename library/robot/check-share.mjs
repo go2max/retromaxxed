@@ -7419,7 +7419,20 @@ const REASONS = {
 	paused: "Publishing is paused right now.",
 	removed: "This file was removed from the library before, so it was refused.",
 	flagged: "The malware check flagged this file, so it was refused.",
-	consent: "The malware check needs your consent for a new file. Please submit again with the box ticked."
+	consent: "The malware check needs your consent for a new file. Please submit again with the box ticked.",
+	"game-file": "The game file is not a valid game for this console, so it was refused.",
+	"game-size": "The game file is too small or too big for this console, so it was refused.",
+	title: "The game title is not right. Use plain text, up to 200 letters, with no links.",
+	players: "The number of players must be a whole number from 1 to 16.",
+	statements: "Please tick every statement on the form.",
+	licence: "The source repository does not have the licence you chose, or it is not public.",
+	owner: "The source repository must belong to the account that sends the form.",
+	source: "The source repository could not be found, so the game was refused.",
+	blocked: "This game is on the list of known commercial games, so it was refused.",
+	listed: "This exact file is already in the library, so nothing was added.",
+	mark: "The form was not filled in correctly, so nothing was counted.",
+	own: "The maker of a game cannot mark it, so nothing was counted.",
+	"not-maker": "Only the maker of this game can take it down, so nothing was changed."
 };
 const LATER_TEXT = "The check could not finish yet. A maintainer will look at it again.";
 const THANKS_TEXT = "Thank you. This exact file is already in the library, so nothing was added.";
@@ -7558,7 +7571,7 @@ const ARCHIVE_MAGIC = [
 	Buffer.from([31, 139])
 ];
 const BIOS_NAME = /bios|boot[0-9]?\.(rom|bin)$/i;
-const LINK_OR_MARKUP = /https?:\/\/|www\.|\]\(|<\s*[a-z/!?]/i;
+const LINK_OR_MARKUP$1 = /https?:\/\/|www\.|\]\(|<\s*[a-z/!?]/i;
 /** Opens the zip and checks its layout, the share file and every save file's bytes. */
 function readShare(zip) {
 	const read = readZip(zip, {
@@ -7688,7 +7701,7 @@ function textProblem(doc) {
 		doc.details.timePlayed ?? ""
 	];
 	for (const note of doc.notes) texts.push(note.nick, note.text);
-	return texts.some((t) => LINK_OR_MARKUP.test(t)) ? "link" : null;
+	return texts.some((t) => LINK_OR_MARKUP$1.test(t)) ? "link" : null;
 }
 function emptyLedger() {
 	return {
@@ -7805,7 +7818,7 @@ function formTextProblem(form) {
 	for (const [text, max] of limits) {
 		if (Array.from(text).length > max) return "form";
 		if (/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(text)) return "form";
-		if (LINK_OR_MARKUP.test(text)) return "link";
+		if (LINK_OR_MARKUP$1.test(text)) return "link";
 	}
 	return null;
 }
@@ -7834,6 +7847,328 @@ function finishPublish(index, item) {
 			format: 1,
 			items: [...index.items, item].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 		}
+	};
+}
+const FIELDS = [
+	"account",
+	"name",
+	"sha256",
+	"day",
+	"result",
+	"reason"
+];
+const RESULTS = [
+	"refused",
+	"stopped",
+	"malware"
+];
+const DAY$1 = /^\d{4}-\d{2}-\d{2}$/;
+const HEX64$2 = /^[0-9a-f]{64}$/;
+/** Checks one record and returns only its allowed fields. Throws for anything else, so no extra field is ever kept. */
+function makeRecord(input) {
+	const extra = Object.keys(input).filter((k) => !FIELDS.includes(k));
+	if (extra.length > 0) throw new Error(`This record has a field that is not kept: ${extra.join(", ")}`);
+	const { account, name, sha256, day, result, reason } = input;
+	if (typeof account !== "number" || !Number.isSafeInteger(account) || account < 1) throw new Error("The account number is not right.");
+	if (typeof name !== "string" || name.length < 1 || name.length > 39) throw new Error("The account name is not right.");
+	if (typeof sha256 !== "string" || !HEX64$2.test(sha256)) throw new Error("The checksum is not right.");
+	if (typeof day !== "string" || !DAY$1.test(day)) throw new Error("The day is not right.");
+	if (typeof result !== "string" || !RESULTS.includes(result)) throw new Error("The result is not right.");
+	if (typeof reason !== "string" || reason.length > 300) throw new Error("The reason is not right.");
+	return {
+		account,
+		name,
+		sha256,
+		day,
+		result,
+		reason
+	};
+}
+/** The records still inside the 12 months, for a UTC day (YYYY-MM-DD). Older ones are dropped. */
+function keptRecords(records, today) {
+	const floor = (/* @__PURE__ */ new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10)) - 31536e6)).toISOString().slice(0, 10);
+	return records.filter((r) => r.day >= floor);
+}
+// library/robot/src/games.ts
+const GAME_LICENCES = [
+	"MIT",
+	"Apache-2.0",
+	"BSD-2-Clause",
+	"BSD-3-Clause",
+	"ISC",
+	"Zlib",
+	"MPL-2.0",
+	"GPL-2.0-only",
+	"GPL-2.0-or-later",
+	"GPL-3.0-only",
+	"GPL-3.0-or-later",
+	"LGPL-3.0-or-later",
+	"CC0-1.0",
+	"Unlicense"
+];
+const KB = 1024;
+const MB = 1024 * KB;
+/** A game's file must be this small at least; anything smaller is not a complete game. */
+const MIN_BYTES = 32 * KB;
+/** The Game Boy header: the logo's first four bytes, and the header checksum at 0x14D. */
+function gameBoyHeader(d) {
+	if (d.length < 336) return false;
+	if (d[260] !== 206 || d[261] !== 237 || d[262] !== 102 || d[263] !== 102) return false;
+	let x = 0;
+	for (let i = 308; i <= 332; i++) x = x - d[i] - 1 & 255;
+	return x === d[333];
+}
+/** The Game Boy Advance header: the fixed byte 0x96 at 0xB2, and the complement check at 0xBD. */
+function gbaHeader(d) {
+	if (d.length < 192 || d[178] !== 150) return false;
+	let s = 0;
+	for (let i = 160; i <= 188; i++) s = s + d[i] & 255;
+	return (s + 25 + d[189] & 255) === 0;
+}
+/** The consoles the form offers. The names are the exact dropdown choices in library/issue-template/game.yml. */
+const GAME_CONSOLES = {
+	"Game Boy": {
+		folder: "gb",
+		ext: "gb",
+		maxBytes: 8 * MB,
+		header: gameBoyHeader
+	},
+	"Game Boy Color": {
+		folder: "gbc",
+		ext: "gbc",
+		maxBytes: 8 * MB,
+		header: gameBoyHeader
+	},
+	"Game Boy Advance": {
+		folder: "gba",
+		ext: "gba",
+		maxBytes: 32 * MB,
+		header: gbaHeader
+	},
+	NES: {
+		folder: "nes",
+		ext: "nes",
+		maxBytes: 4 * MB,
+		header: (d) => d.subarray(0, 4).toString("latin1") === "NES"
+	},
+	"Mega Drive": {
+		folder: "megadrive",
+		ext: "md",
+		maxBytes: 8 * MB,
+		header: (d) => d.length >= 260 && d.subarray(256, 260).toString("latin1") === "SEGA"
+	}
+};
+/** A game file's bytes: size for its console, then its header. Returns the reason, or null when it may go on. */
+function gameFileProblem(consoleName, data) {
+	const c = GAME_CONSOLES[consoleName];
+	if (!c) return "form";
+	if (data.length < MIN_BYTES || data.length > c.maxBytes) return "game-size";
+	return c.header(data) ? null : "game-file";
+}
+const PLAIN_BAD = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const LINK_OR_MARKUP = /https?:\/\/|www\.|\]\(|<\s*[a-z/!?]/i;
+/** True when the text has control characters, a link or markup, or is longer than its limit. */
+function plainTextBad(text, max) {
+	return Array.from(text).length > max || PLAIN_BAD.test(text) || LINK_OR_MARKUP.test(text);
+}
+/** "### Heading" sections of an issue form. Values are trimmed text only. */
+function sectionsOf(body) {
+	const map = /* @__PURE__ */ new Map();
+	const parts = body.split(/^### +(.+?)\s*$/m);
+	for (let i = 1; i + 1 < parts.length; i += 2) {
+		const v = parts[i + 1].trim();
+		map.set(parts[i].trim().toLowerCase(), v === "_No response_" ? "" : v);
+	}
+	return map;
+}
+/** Owner and repository of a github.com source link, or null. Only the plain https address of a whole repository. */
+function sourceNames(source) {
+	const m = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})$/.exec(source);
+	if (!m || m[2] === "." || m[2] === "..") return null;
+	return {
+		owner: m[1],
+		repo: m[2]
+	};
+}
+function parseGameForm(body) {
+	const s = sectionsOf(body);
+	const get = (k) => s.get(k) ?? "";
+	const console = get("console");
+	if (!Object.prototype.hasOwnProperty.call(GAME_CONSOLES, console)) return {
+		ok: false,
+		code: "console"
+	};
+	const title = get("game title");
+	if (!title || plainTextBad(title, 200)) return {
+		ok: false,
+		code: "title"
+	};
+	const players = get("number of players");
+	if (!/^\d{1,2}$/.test(players) || Number(players) < 1 || Number(players) > 16) return {
+		ok: false,
+		code: "players"
+	};
+	const licence = get("licence");
+	if (!GAME_LICENCES.includes(licence)) return {
+		ok: false,
+		code: "licence"
+	};
+	const source = get("source link");
+	const names = sourceNames(source);
+	if (!names) return {
+		ok: false,
+		code: "form"
+	};
+	const picture = get("picture link");
+	if (picture && !picture.startsWith(`${source}/`)) return {
+		ok: false,
+		code: "form"
+	};
+	if (picture.length > 300) return {
+		ok: false,
+		code: "form"
+	};
+	const file = get("game file");
+	if (!file) return {
+		ok: false,
+		code: "attachment"
+	};
+	const boxes = get("statements").match(/^- \[.\]/gm) ?? [];
+	if (boxes.length < 4 || !boxes.every((b) => /\[[xX]\]/.test(b))) return {
+		ok: false,
+		code: "statements"
+	};
+	if (!/\[[xX]\]/.test(get("malware check"))) return {
+		ok: false,
+		code: "statements"
+	};
+	return {
+		ok: true,
+		form: {
+			console,
+			title,
+			players: Number(players),
+			licence,
+			source,
+			owner: names.owner,
+			repo: names.repo,
+			picture,
+			file
+		}
+	};
+}
+/** The source repository's answer from GitHub. `status` 404 means gone; any other status that is not 200 is "try later". */
+function sourceProblem(answer, form, login) {
+	if (answer.status === 404) return "source";
+	if (answer.status !== 200) return "later";
+	const b = answer.body ?? {};
+	if (b.private !== false) return "source";
+	if (b.license?.spdx_id !== form.licence) return "licence";
+	if (typeof b.owner?.login !== "string" || b.owner.login.toLowerCase() !== login.toLowerCase()) return "owner";
+	return null;
+}
+const GAME_LISTED_TEXT = "Thank you. Your game is listed and waits for testers. It shows as \"not released yet\" in the app.";
+/** The library's own copy of a game: named by its SHA-256, and the id is the first 16 hex characters of it. */
+function gameItemFor(form, bytes, sha256, login, day) {
+	return {
+		id: sha256.slice(0, 16),
+		kind: "game",
+		title: form.title,
+		console: GAME_CONSOLES[form.console].folder,
+		file: `files/games/${sha256}.${GAME_CONSOLES[form.console].ext}`,
+		size: bytes.length,
+		sha256,
+		maker: login,
+		licence: form.licence,
+		source: form.source,
+		players: form.players,
+		state: "waiting",
+		marks: {
+			works: 0,
+			problem: 0
+		},
+		added: day
+	};
+}
+/** Counts one mark per account. A tester who marks again replaces their own mark, so it never counts twice. */
+function tally(votes) {
+	let works = 0;
+	let problem = 0;
+	for (const v of Object.values(votes)) if (v.result === "works") works++;
+	else problem++;
+	return {
+		works,
+		problem
+	};
+}
+/**
+* The state by the rule (#302): "source-gone" while the source is gone. Otherwise "tested" with two "works" marks
+* from different accounts and no open problem; any open problem puts it back to "waiting".
+*/
+function gameState(marks, sourceGone) {
+	if (sourceGone) return "source-gone";
+	return marks.works >= 2 && marks.problem === 0 ? "tested" : "waiting";
+}
+function parseMarkForm(body) {
+	const s = sectionsOf(body);
+	const game = s.get("game id") ?? "";
+	if (!/^[0-9a-f]{16}$/.test(game)) return {
+		ok: false,
+		code: "mark"
+	};
+	const r = (s.get("result") ?? "").toLowerCase();
+	if (r !== "works" && r !== "problem") return {
+		ok: false,
+		code: "mark"
+	};
+	const handheld = s.get("handheld") ?? "";
+	const system = s.get("system") ?? "";
+	if (!handheld || plainTextBad(handheld, 80) || !system || plainTextBad(system, 80)) return {
+		ok: false,
+		code: "mark"
+	};
+	return {
+		ok: true,
+		game,
+		vote: {
+			result: r,
+			handheld,
+			system
+		}
+	};
+}
+function parseTakedownForm(body) {
+	const s = sectionsOf(body);
+	const game = s.get("game id") ?? "";
+	if (!/^[0-9a-f]{16}$/.test(game)) return {
+		ok: false,
+		code: "mark"
+	};
+	if (!/\[[xX]\]/.test(s.get("confirm") ?? "")) return {
+		ok: false,
+		code: "form"
+	};
+	return {
+		ok: true,
+		game
+	};
+}
+function daysBetween(from, to) {
+	return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5;
+}
+/**
+* One weekly step for one game's source. "present" clears the gap; "missing" starts or keeps it; "unknown" (GitHub
+* did not answer) changes nothing. Gone only after the source has been missing for two weeks.
+*/
+function sourceStep(prev, seen, today) {
+	if (seen === "present") return {
+		missingSince: null,
+		gone: false
+	};
+	const since = seen === "missing" ? prev.missingSince ?? today : prev.missingSince;
+	return {
+		missingSince: since,
+		gone: since !== null && daysBetween(since, today) >= 14
 	};
 }
 // library/robot/src/status.ts
@@ -8065,6 +8400,13 @@ const OUT = "robot-out";
 const HEX64 = /^[0-9a-f]{64}$/;
 const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
 const NUMBER = /^[0-9]{1,9}$/;
+function isGame(i) {
+	return i.kind === "game";
+}
+/** The index with only the saves in it: the save statuses are built from these alone. */
+function saveOnly(index) {
+	return { items: index.items.filter((i) => !isGame(i)) };
+}
 function readJson(path, fallback) {
 	return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : fallback;
 }
@@ -8208,6 +8550,82 @@ async function prepareOne(ctx, issue, entry, dir) {
 	writeJson(join(dir, "pending-item.json"), { item });
 	return { outcome: "continue" };
 }
+/** One game from its form to "ready for VirusTotal" or a final answer. Its own checks; the same waiting rules as saves. */
+async function prepareGame(ctx, issue, entry, dir) {
+	const parsed = parseGameForm(issue.body);
+	if (!parsed.ok) return {
+		outcome: "refused",
+		code: parsed.code
+	};
+	const form = parsed.form;
+	const created = await accountCreated(issue.login, ctx.fetchFn);
+	const gate = gateProblem(issue.login, created, ctx.now, ctx.config);
+	if (gate === "later") return { outcome: "later" };
+	if (gate) return {
+		outcome: "refused",
+		code: gate
+	};
+	if (!entry.personCounted) {
+		const p = personProblem(ctx.ledger, issue.login, ctx.config);
+		if (p) return {
+			outcome: "refused",
+			code: p
+		};
+		ctx.ledger.byPerson[issue.login] = (ctx.ledger.byPerson[issue.login] ?? 0) + 1;
+		entry.personCounted = true;
+	}
+	const url = attachmentUrl(form.file);
+	if (!url.ok) return {
+		outcome: "refused",
+		code: url.code
+	};
+	const got = await downloadAttachment(url.url, ctx.fetchFn);
+	if (!got.ok) return {
+		outcome: "refused",
+		code: got.code
+	};
+	const data = got.data;
+	const sha = sha256(data);
+	const refuse = (code) => ({
+		outcome: "refused",
+		code,
+		sha
+	});
+	const fileProblem = gameFileProblem(form.console, data);
+	if (fileProblem) return refuse(fileProblem);
+	if (ctx.blocked.includes(sha)) return refuse("blocked");
+	if (ctx.removedGames.some((g) => g.sha256 === sha)) return refuse("removed");
+	if (ctx.index.items.some((i) => i.sha256 === sha)) return refuse("listed");
+	const sp = sourceProblem(await fetchRepo(form.owner, form.repo, ctx.fetchFn), form, issue.login);
+	if (sp === "later") return { outcome: "later" };
+	if (sp) return refuse(sp);
+	if (!entry.libCounted) {
+		const lp = libraryProblem(ctx.ledger, ctx.config);
+		if (lp) return refuse(lp);
+		ctx.ledger.total += 1;
+		entry.libCounted = true;
+	}
+	const item = gameItemFor(form, data, sha, issue.login, dayUtc(ctx.now));
+	writeFileSync(join(dir, "publish.zip"), data);
+	writeJson(join(dir, "vt-request.json"), {
+		sha256: sha,
+		consent: true,
+		day: dayUtc(ctx.now)
+	});
+	writeJson(join(dir, "pending-item.json"), { item });
+	return {
+		outcome: "continue",
+		sha
+	};
+}
+/** The source repository's facts from GitHub. Nothing is sent: an unauthenticated read of a public repository. */
+async function fetchRepo(owner, repo, fetchFn) {
+	const res = await fetchFn(`https://api.github.com/repos/${owner}/${repo}`, { headers: { accept: "application/vnd.github+json" } });
+	return {
+		status: res.status,
+		body: res.status === 200 ? await res.json().catch(() => null) : null
+	};
+}
 async function prepare(root, now, fetchFn = fetch) {
 	const out = join(root, OUT);
 	const at = (rel) => join(root, rel);
@@ -8219,7 +8637,10 @@ async function prepare(root, now, fetchFn = fetch) {
 		format: 1,
 		items: []
 	});
-	const removed = readJson(at("removed.json"), { removed: [] });
+	const removed = readJson(at("removed.json"), {
+		format: 1,
+		removed: []
+	});
 	const day = dayUtc(now);
 	const ctx = {
 		root,
@@ -8227,8 +8648,13 @@ async function prepare(root, now, fetchFn = fetch) {
 		now,
 		ledger: freshLedger(readJson(at("state/limits.json"), emptyLedger()), day),
 		index,
-		statuses: holders(index, removed, Object.values(queue).flatMap((e) => e.record ? [e.record] : [])),
-		fetchFn
+		statuses: holders(saveOnly(index), removed, Object.values(queue).flatMap((e) => e.record ? [e.record] : [])),
+		fetchFn,
+		blocked: readJson(at("state/blocked.json"), {
+			format: 1,
+			sha256: []
+		}).sha256,
+		removedGames: removed.games ?? []
 	};
 	const batch = [];
 	let picked = 0;
@@ -8249,7 +8675,7 @@ async function prepare(root, now, fetchFn = fetch) {
 		mkdirSync(dir, { recursive: true });
 		let result;
 		try {
-			result = await prepareOne(ctx, issue, entry, dir);
+			result = issue.kind === "game" ? await prepareGame(ctx, issue, entry, dir) : await prepareOne(ctx, issue, entry, dir);
 		} catch {
 			result = { outcome: "later" };
 		}
@@ -8347,7 +8773,7 @@ async function checkOne(dir, config, call, sleep) {
 /** The reply for one issue. Held and waiting replies use the status sentences, so every person sees the same words. */
 function replyText(result, rec, statuses, pos) {
 	switch (result.outcome) {
-		case "published": return PUBLISHED_TEXT;
+		case "published": return result.game ? GAME_LISTED_TEXT : PUBLISHED_TEXT;
 		case "held": return sentence(result.save ? statuses.get(result.save) : void 0, result.save ? pos.get(result.save) : void 0);
 		case "refused": return REASONS[result.code ?? "form"];
 		case "stopped": return STOPPED_TEXT;
@@ -8364,6 +8790,11 @@ function finish(root, now, config) {
 	let vtRequests = 0;
 	const done = [];
 	const numbers = readdirSync(out).filter((n) => NUMBER.test(n)).sort((a, b) => Number(a) - Number(b));
+	const issueWho = /* @__PURE__ */ new Map();
+	for (const i of readJson(join(out, "issues.json"), [])) issueWho.set(i.number, {
+		login: i.login,
+		account: i.account ?? 0
+	});
 	for (const key of numbers) {
 		const dir = join(out, key);
 		const resultFile = join(dir, "result.json");
@@ -8401,6 +8832,9 @@ function finish(root, now, config) {
 			entry.record = recordFor(entry.record, result, day, item);
 		} catch {}
 		queue[key] = entry;
+		if (result.outcome === "refused" || result.outcome === "stopped") try {
+			writeBadRecord(root, Number(key), result, day, issueWho.get(Number(key)));
+		} catch {}
 		done.push({
 			key,
 			number: Number(key),
@@ -8414,10 +8848,13 @@ function finish(root, now, config) {
 		vtToday: ledger.vtToday + vtRequests
 	});
 	writeJson(at("state/queue.json"), queue);
-	const statuses = holders(readJson(at("index.json"), {
+	const statuses = holders(saveOnly(readJson(at("index.json"), {
 		format: 1,
 		items: []
-	}), readJson(at("removed.json"), { removed: [] }), Object.values(queue).flatMap((e) => e.record ? [e.record] : []));
+	})), readJson(at("removed.json"), {
+		format: 1,
+		removed: []
+	}), Object.values(queue).flatMap((e) => e.record ? [e.record] : []));
 	const pos = positions(statuses);
 	const replies = [];
 	for (const { key, number, result, rec } of done) {
@@ -8439,16 +8876,48 @@ function finish(root, now, config) {
 	writeJson(join(out, "replies.json"), replies);
 	writeStatus(root);
 }
+/**
+* The private record of a refused or stopped share (#302). It is written only when LIBRARY_RECORDS_DIR is set: the
+* workflow checks out the private records repository there with its own token. Nothing is printed and nothing is
+* written under robot-out/ (that folder is never committed). Only the fields records.ts keeps are written.
+*/
+function writeBadRecord(root, number, result, day, who) {
+	const dir = process.env.LIBRARY_RECORDS_DIR;
+	if (!dir || !who || who.account < 1) return;
+	const sha256v = result.sha ?? readJson(join(root, OUT, String(number), "pending-item.json"), {}).item?.sha256 ?? "";
+	if (!HEX64.test(sha256v)) return;
+	const kind = result.outcome === "stopped" ? "stopped" : result.code === "flagged" ? "malware" : "refused";
+	const file = join(dir, "records.json");
+	writeJson(file, {
+		format: 1,
+		records: keptRecords([...readJson(file, {
+			format: 1,
+			records: []
+		}).records, makeRecord({
+			account: who.account,
+			name: who.login,
+			sha256: sha256v,
+			day,
+			result: kind,
+			reason: REASONS[result.code ?? "form"] ?? ""
+		})], day)
+	});
+}
 /** Publishes one clean item. Returns "held" if its save got listed while this was waiting. */
 function publishOne(root, dir) {
 	const pending = readJson(join(dir, "pending-item.json"), null);
 	const bytes = readFileSync(join(dir, "publish.zip"));
 	if (sha256(bytes) !== pending.item.sha256 || !HEX64.test(pending.item.sha256)) return { outcome: "later" };
 	const indexFile = join(root, "index.json");
-	const next = finishPublish(readJson(indexFile, {
+	const index = readJson(indexFile, {
 		format: 1,
 		items: []
-	}), pending.item);
+	});
+	if (isGame(pending.item)) return publishGame(root, pending.item, bytes, index);
+	const next = finishPublish({
+		format: 1,
+		items: index.items
+	}, pending.item);
 	if (!next.ok) return {
 		outcome: "held",
 		save: pending.item.save
@@ -8457,10 +8926,37 @@ function publishOne(root, dir) {
 	writeJson(indexFile, next.index);
 	return { outcome: "published" };
 }
+/** Lists one game: its own copy, named by its SHA-256, and its entry with state "waiting". Refuses a file already listed. */
+function publishGame(root, item, bytes, index) {
+	if (index.items.some((i) => i.sha256 === item.sha256)) return {
+		outcome: "refused",
+		code: "listed",
+		sha: item.sha256
+	};
+	const expected = `files/games/${item.sha256}.`;
+	if (!item.file.startsWith(expected) || item.file.includes("..")) return { outcome: "later" };
+	mkdirSync(join(root, "files", "games"), { recursive: true });
+	writeFileSync(join(root, item.file), bytes);
+	const items = [...index.items, item].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+	writeJson(join(root, "index.json"), {
+		format: 1,
+		items
+	});
+	return {
+		outcome: "published",
+		game: true
+	};
+}
 /** Writes status.json (and status/<c>.json when it is over 5 MB) from the three files that are the truth. */
 function writeStatus(root) {
-	const index = readJson(join(root, "index.json"), { items: [] });
-	const removed = readJson(join(root, "removed.json"), { removed: [] });
+	const index = saveOnly(readJson(join(root, "index.json"), {
+		format: 1,
+		items: []
+	}));
+	const removed = readJson(join(root, "removed.json"), {
+		format: 1,
+		removed: []
+	});
 	const queue = readJson(join(root, "state/queue.json"), {});
 	const file = buildStatus(index, removed, Object.values(queue).flatMap((e) => e.record ? [e.record] : []));
 	const files = serializeStatus(file);
@@ -8475,7 +8971,7 @@ function writeStatus(root) {
 	return file;
 }
 async function reply(root, post) {
-	const replies = readJson(join(root, OUT, "replies.json"), []);
+	const replies = [...readJson(join(root, OUT, "replies.json"), []), ...readJson(join(root, OUT, "side-replies.json"), [])];
 	for (const r of replies) await post(r, readFileSync(join(root, r.file), "utf8"));
 }
 async function postToGitHub(r, body) {
@@ -8513,9 +9009,186 @@ if (process.argv[1] && /check-share\.mjs$/.test(process.argv[1])) {
 	const now = /* @__PURE__ */ new Date();
 	if (mode === "prepare") await prepare(".", now);
 	else if (mode === "vt") await virusTotal(".", config, fetch, void 0, now);
+	else if (mode === "marks") await marks(".", now, config);
+	else if (mode === "takedown") takedown(".");
+	else if (mode === "weekly") await weekly(".", now);
 	else if (mode === "finish") finish(".", now, config);
 	else if (mode === "reply") await reply(".", postToGitHub);
 	else if (mode === "status") writeStatus(".");
-	else throw new Error("Use prepare, vt, finish, reply or status.");
+	else throw new Error("Use prepare, vt, finish, marks, takedown, weekly, reply or status.");
 }
-export { finish, prepare, reply, virusTotal, writeStatus };
+const MARK_COUNTED_TEXT = "Thank you. Your mark has been counted. One mark counts per account.";
+const TAKEN_DOWN_TEXT = "The game has been taken down from the library, and its file was removed.";
+const NOT_IN_LIBRARY_TEXT = "This game is not in the library, so nothing was changed.";
+function gamesOf(index) {
+	return index.items.filter(isGame);
+}
+function readMarks(root) {
+	return readJson(join(root, "state", "marks.json"), {
+		format: 1,
+		byGame: {}
+	});
+}
+function readSources(root) {
+	return readJson(join(root, "state", "sources.json"), {
+		format: 1,
+		games: {}
+	});
+}
+/** A reply for an issue this run answered. The text is a fixed sentence, written to a file the reply step posts. */
+function sideReply(root, number, text) {
+	const file = `${OUT}/side/${number}.md`;
+	mkdirSync(join(root, OUT, "side"), { recursive: true });
+	writeFileSync(join(root, file), text + "\n");
+	return {
+		number,
+		kind: "continue",
+		close: true,
+		label: false,
+		file
+	};
+}
+/** Adds this run's replies to side-replies.json, so the marks and the take-down runs in one job both get posted. */
+function appendSide(root, list) {
+	const file = join(root, OUT, "side-replies.json");
+	writeJson(file, [...readJson(file, []), ...list]);
+}
+/**
+* Tester marks (#302). Each mark form is one issue. One mark counts per account: a tester who marks again replaces
+* their own mark. The maker's marks never count. The state follows the rule in games.ts.
+*/
+async function marks(root, now, config, fetchFn = fetch) {
+	const issues = readJson(join(root, OUT, "mark-issues.json"), []);
+	const index = readJson(join(root, "index.json"), {
+		format: 1,
+		items: []
+	});
+	const before = JSON.stringify(index);
+	const markFile = readMarks(root);
+	const sources = readSources(root);
+	const replies = [];
+	for (const issue of issues) {
+		if (!Number.isSafeInteger(issue.number)) continue;
+		const parsed = parseMarkForm(issue.body);
+		let code = null;
+		if (!parsed.ok) code = parsed.code;
+		else {
+			const game = gamesOf(index).find((g) => g.id === parsed.game);
+			if (!game) code = "mark";
+			else if (game.maker.toLowerCase() === issue.login.toLowerCase()) code = "own";
+			else {
+				const created = await accountCreated(issue.login, fetchFn);
+				const gate = gateProblem(issue.login, created, now, config);
+				if (gate === "later") continue;
+				if (gate) code = gate;
+				else {
+					const votes = markFile.byGame[game.id] ??= {};
+					votes[issue.login.toLowerCase()] = parsed.vote;
+					game.marks = tally(votes);
+					game.state = gameState(game.marks, sources.games[game.id]?.gone ?? false);
+				}
+			}
+		}
+		replies.push(sideReply(root, issue.number, code ? REASONS[code] : MARK_COUNTED_TEXT));
+	}
+	if (JSON.stringify(index) !== before) writeJson(join(root, "index.json"), index);
+	writeJson(join(root, "state", "marks.json"), markFile);
+	appendSide(root, replies);
+}
+/**
+* Take-down (#302). Only the game's maker can take it down. Its entry leaves the index, its file is removed, and its
+* SHA-256 goes on the removed list so it never comes back. Nothing else is deleted.
+*/
+function takedown(root) {
+	const issues = readJson(join(root, OUT, "takedown-issues.json"), []);
+	const index = readJson(join(root, "index.json"), {
+		format: 1,
+		items: []
+	});
+	const removed = readJson(join(root, "removed.json"), {
+		format: 1,
+		removed: []
+	});
+	const replies = [];
+	let changed = false;
+	for (const issue of issues) {
+		if (!Number.isSafeInteger(issue.number)) continue;
+		const parsed = parseTakedownForm(issue.body);
+		if (!parsed.ok) {
+			replies.push(sideReply(root, issue.number, REASONS[parsed.code]));
+			continue;
+		}
+		const game = gamesOf(index).find((g) => g.id === parsed.game);
+		if (!game) {
+			replies.push(sideReply(root, issue.number, NOT_IN_LIBRARY_TEXT));
+			continue;
+		}
+		if (game.maker.toLowerCase() !== issue.login.toLowerCase()) {
+			replies.push(sideReply(root, issue.number, REASONS["not-maker"]));
+			continue;
+		}
+		index.items = index.items.filter((i) => !(isGame(i) && i.id === game.id));
+		removed.games = [...removed.games ?? [], {
+			id: game.id,
+			sha256: game.sha256
+		}];
+		if (game.file.startsWith("files/games/") && !game.file.includes("..")) rmSync(join(root, game.file), { force: true });
+		changed = true;
+		replies.push(sideReply(root, issue.number, TAKEN_DOWN_TEXT));
+	}
+	if (changed) {
+		writeJson(join(root, "index.json"), index);
+		writeJson(join(root, "removed.json"), removed);
+	}
+	appendSide(root, replies);
+}
+/**
+* The weekly check (#302). Saves and games: each file must still match its SHA-256; a mismatch is only reported in
+* state/weekly.json for a person. Games: the source repository is looked for. Missing for two weeks in a row is
+* "source-gone"; back when it returns, the state goes back by the rule. Nothing is deleted here.
+*/
+async function weekly(root, now, fetchFn = fetch) {
+	const index = readJson(join(root, "index.json"), {
+		format: 1,
+		items: []
+	});
+	const before = JSON.stringify(index);
+	const sources = readSources(root);
+	const sourcesBefore = JSON.stringify(sources);
+	const today = dayUtc(now);
+	const badFiles = [];
+	for (const item of index.items) {
+		const file = join(root, isGame(item) ? item.file : item.path);
+		if (!existsSync(file) || sha256(readFileSync(file)) !== item.sha256) badFiles.push(item.id);
+	}
+	let gone = 0;
+	for (const game of gamesOf(index)) {
+		const names = sourceNames(game.source);
+		let seen = "unknown";
+		if (names) try {
+			const res = await fetchFn(`https://api.github.com/repos/${names.owner}/${names.repo}`, { headers: { accept: "application/vnd.github+json" } });
+			seen = res.status === 200 ? "present" : res.status === 404 ? "missing" : "unknown";
+		} catch {
+			seen = "unknown";
+		}
+		const step = sourceStep(sources.games[game.id] ?? {
+			missingSince: null,
+			gone: false
+		}, seen, today);
+		sources.games[game.id] = {
+			missingSince: step.missingSince,
+			gone: step.gone
+		};
+		game.state = gameState(game.marks, step.gone);
+		if (step.gone) gone++;
+	}
+	if (JSON.stringify(index) !== before) writeJson(join(root, "index.json"), index);
+	if (JSON.stringify(sources) !== sourcesBefore) writeJson(join(root, "state", "sources.json"), sources);
+	writeJson(join(root, "state", "weekly.json"), {
+		format: 1,
+		badFiles,
+		checkedItems: index.items.length,
+		sourcesGone: gone
+	});
+}
+export { finish, marks, prepare, reply, takedown, virusTotal, weekly, writeBadRecord, writeStatus };

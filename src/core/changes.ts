@@ -1,4 +1,5 @@
 import { cardMark } from './card-mark'
+import { isSafeToolFileName } from './community-tools'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rmdir, statfs, unlink, lstat } from 'node:fs/promises'
@@ -80,7 +81,7 @@ interface StoredRecord {
   steps: MoveStep[]
   /** Freed records: what was kept in the archive folder, and why. */
   freeKept?: FreeKept[]
-  kind?: 'move' | 'save-move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'tools' | 'model' | 'bulk'
+  kind?: 'move' | 'save-move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'tools' | 'community' | 'model' | 'bulk'
   /** "bulk" records: the list file beside this record (`<id>.list`), its SHA-256, file count and total bytes. */
   list?: { sha256: string; count: number; bytes: number }
   /** "occupied": a set-aside that undo refuses, before moving anything, while a different file sits in an old place. */
@@ -667,7 +668,7 @@ function finishedOf(record: StoredRecord, root: string): FinishedChange {
   } else if (record.kind === 'edit' || record.kind === 'rename') {
     for (const e of record.edits ?? []) take(e.path, e.newSha, e.newBytes)
     unhashed += (record.renames ?? []).length
-  } else if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools') {
+  } else if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'community') {
     for (const s of (record.saves ?? []).filter((x) => x.changed)) take(s.path, s.writtenSha, s.writtenBytes)
   } else {
     unhashed += record.steps.length
@@ -1220,8 +1221,8 @@ function parseData(data: unknown, expectedId: string): StoredRecord | null {
     if (saves === null) return null
     return { id: expectedId, title, created, state, steps: [], kind: 'saves', saves }
   }
-  if (data.kind === 'boot' || data.kind === 'tools') {
-    const boot = validateBootSteps(expectedId, data.saves, data.kind === 'tools' ? toolRefusal : bootWriteRefusal)
+  if (data.kind === 'boot' || data.kind === 'tools' || data.kind === 'community') {
+    const boot = validateBootSteps(expectedId, data.saves, data.kind === 'tools' ? toolRefusal : data.kind === 'community' ? communityRecordRefusal : bootWriteRefusal)
     if (boot === null) return null
     return { id: expectedId, title, created, state, steps: [], kind: data.kind, saves: boot }
   }
@@ -1418,7 +1419,7 @@ function serialise(record: StoredRecord): string {
   if (isAddKind(record.kind)) data.added = record.added
   if (record.kind === 'unpack' && record.guards?.length) data.guards = record.guards
   if (record.kind === 'unpack' && record.planned?.length) data.planned = record.planned
-  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'model') data.saves = record.saves
+  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'community' || record.kind === 'model') data.saves = record.saves
   if (record.kind === 'bulk') data.list = record.list
   if (record.group) data.group = record.group
   return JSON.stringify(data, null, 2) + '\n'
@@ -1428,7 +1429,7 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
   const edits = record.edits ?? []
   const added = record.added ?? []
   const saves = (record.saves ?? []).filter((s) => s.changed)
-  const savesKind = record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'model'
+  const savesKind = record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'community' || record.kind === 'model'
   return {
     id: record.id,
     title: record.title,
@@ -3174,7 +3175,7 @@ async function undoRecord(root: string, record: StoredRecord, onProgress: OnProg
     return runUndoAdded(root, record, onProgress)
   }
   if (isAddKind(record.kind)) return runUndoAdded(root, record, onProgress)
-  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'model') return runUndoSaves(root, record, onProgress)
+  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'tools' || record.kind === 'community' || record.kind === 'model') return runUndoSaves(root, record, onProgress)
 
   // A set-aside is never put back over a different file now in its old place (a newer change put one there). Only
   // when both the old place and the set-aside copy are there is that clear. Checked first, so nothing moves.
@@ -3716,10 +3717,53 @@ export async function applyToolFiles(
   )
 }
 
+/**
+ * A tool file's place on undo: one file directly in the tools folder, with a name the list rules allow. Used for
+ * community tools (kind "community"), whose names come from the reviewed list, not from expectedTools.
+ */
+export function communityRecordRefusal(rel: string): string | null {
+  if (!isSafeRelative(rel) || isStudioPath(rel)) return "has a name this app can't write to"
+  if (!rel.startsWith('tools/') || rel.slice('tools/'.length).includes('/')) return 'is not a file in the tools folder'
+  if (!isSafeToolFileName(rel.slice('tools/'.length))) return 'has a file name this app does not allow'
+  return null
+}
+
+/**
+ * Puts ONE community tool file into the tools folder of the games partition, as one undoable change (kind "community").
+ * `allowed` is the tool's own file names from its list entry; any other name is refused. `expectBefore` is the checksum of
+ * the card's file now: null means there must be no file there; otherwise the file must still have that checksum.
+ * An existing file is copied first, so Undo puts it back byte for byte.
+ */
+export async function applyCommunityToolFile(
+  drive: Drive,
+  item: { name: string; sha256: string; data: Buffer; expectBefore: string | null },
+  allowed: readonly string[],
+  reason: string,
+  onProgress: OnProgress = () => {},
+  signal?: AbortSignal
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !allowed.includes(item.name) || communityRecordRefusal(`tools/${item.name}`) !== null) return failed
+  return exclusive(
+    drive,
+    async () => {
+      const games = gamesPartitions(drive)
+      if (games.length !== 1) return failed
+      const path = `tools/${item.name}`
+      const refusal = (rel: string) => (rel === path ? null : 'is not the tool file this change names')
+      const items = [{ path, sha256: item.sha256, data: item.data, expectBefore: item.expectBefore }]
+      return runApplyStartUp(games[0]!.mountPath!, 'community', refusal, items, reason, onProgress, signal)
+    },
+    failed
+  )
+}
+
+const TOOLS_DIR = 'tools'
+
 /** Writes the given files under root as one change of the given kind. Shared by start-up files and tools. */
 async function runApplyStartUp(
   root: string,
-  kind: 'boot' | 'tools',
+  kind: 'boot' | 'tools' | 'community',
   refusal: (rel: string) => string | null,
   items: { path: string; sha256: string; data: Buffer; expectBefore?: string | null }[],
   reason: string,
@@ -3745,6 +3789,8 @@ async function runApplyStartUp(
 
   try {
     await checkRoot(root)
+    // A card with no tools folder (the sample card has none) gets one. A failed copy removes it again.
+    if (kind === 'community') await ensureDirs(root, [TOOLS_DIR], created)
     for (const w of items) {
       const info = await entryAt(root, w.path)
       if (info !== null && !info.isFile()) throw new Stop('other')

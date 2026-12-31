@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { PlaceStatus } from '../../../core/types'
 import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
 import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
 import { cardRoles } from '../../../core/card-roles'
 import { HelpWord } from '../help/HelpWord'
 import { NewCardsPage } from '../new-cards/NewCardsPage'
+import { ResumeSteps } from './ResumeSteps'
+import { useLanguage } from '../i18n'
 
 export interface SetUpCard {
   id: string
@@ -38,19 +40,9 @@ export function SetUp({
   // 'new' is the guided page for real cards; 'practice' the same steps on made-up cards. null: the choices.
   const [mode, setMode] = useState<'new' | 'practice' | null>(presetCardId ? 'new' : null)
   const [olderOpen, setOlderOpen] = useState(false)
+  const { t } = useLanguage()
   // Null until the steps' state is read. Read only: nothing is changed by looking.
   const [halfway, setHalfway] = useState<boolean | null>(null)
-  const [askStart, setAskStart] = useState(false)
-  // Keyboard: the question opens on "Keep going"; when it closes, focus goes back to "Start over".
-  const startOpener = useRef<HTMLButtonElement>(null)
-  const startKeep = useRef<HTMLButtonElement>(null)
-  const startWasOpen = useRef(false)
-  useEffect(() => {
-    if (askStart) startKeep.current?.focus()
-    else if (startWasOpen.current) startOpener.current?.focus()
-    startWasOpen.current = askStart
-  }, [askStart])
-  const [note, setNote] = useState<string | null>(null)
 
   const loadStatus = () => {
     window.studio.newCards
@@ -69,18 +61,6 @@ export function SetUp({
     return () => onFocus?.(false)
   }, [showingNew, onFocus])
 
-  const startOver = async () => {
-    setNote(null)
-    try {
-      const view = await window.studio.newCards.event({ type: 'start-over' })
-      if (view.notice) setNote(view.notice)
-      setAskStart(false)
-      loadStatus()
-    } catch {
-      setNote("Couldn't start over. The steps stay as they were, and nothing was changed.")
-    }
-  }
-
   if (mode === 'practice') {
     return <NewCardsPage cards={[]} practice onLeave={() => setMode(null)} />
   }
@@ -94,60 +74,35 @@ export function SetUp({
     )
   }
 
+  /* moved:start */
   return (
     <>
-      <section className="set-up" aria-labelledby="new-cards-entry">
-        <h2 id="new-cards-entry">New cards for my handheld</h2>
-        {halfway === true ? (
-          <>
-            <p>You started making new cards before. Your steps are saved.</p>
-            <p>
-              <button className="primary" onClick={() => setMode('new')}>
-                Go on with my new cards
-              </button>{' '}
-              <button ref={startOpener} className="link" onClick={() => setAskStart(true)}>
-                Start over
-              </button>
-            </p>
-            {askStart && (
-              <div className="callout" role="alert">
-                <p>Start over? The steps are forgotten. The copy of the old card is kept. No card is touched.</p>
-                <p className="card-actions">
-                  <button className="outline" onClick={() => void startOver()}>
-                    Yes, start over
-                  </button>
-                  <button ref={startKeep} className="link" onClick={() => setAskStart(false)}>
-                    Keep going
-                  </button>
-                </p>
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <p>Make a system card and a games card from your old card, one step at a time.</p>
-            <p>
-              <button className="primary" onClick={() => setMode('new')}>
-                Set up my new cards
-              </button>{' '}
-              <button className="link" onClick={() => setMode('practice')}>
-                Try it with practice cards first
-              </button>
-            </p>
-          </>
-        )}
-        {note && <p className="callout problem" role="alert">{note}</p>}
-      </section>
+      {halfway === true ? (
+        <ResumeSteps onGo={() => setMode('new')} onChanged={loadStatus} />
+      ) : (
+        <section className="set-up" aria-labelledby="new-cards-entry">
+          <h2 id="new-cards-entry">{t('start.new.title')}</h2>
+          <p>{t('start.new.text')}</p>
+          <p>
+            <button className="primary" onClick={() => setMode('new')}>
+              {t('start.new.setUp')}
+            </button>{' '}
+            <button className="link" onClick={() => setMode('practice')}>
+              {t('start.new.practice')}
+            </button>
+          </p>
+        </section>
+      )}
 
       {extra}
 
       <section className="set-up" aria-labelledby="older-way">
-        <h2 id="older-way">Put another system on a card</h2>
-        <p className="muted">Use a different system instead of the one on your handheld now. It has its own steps and its own backup place.</p>
+        <h2 id="older-way">{t('start.older.title')}</h2>
+        <p className="muted">{t('start.older.text')}</p>
         {!olderOpen ? (
           <p>
             <button className="outline" onClick={() => setOlderOpen(true)}>
-              Put another system on a card
+              {t('start.older.button')}
             </button>
           </p>
         ) : (
@@ -155,7 +110,7 @@ export function SetUp({
             <OlderWay cards={cards} onPick={onPick} />
             <p>
               <button className="link" onClick={() => setOlderOpen(false)}>
-                Hide this way
+                {t('start.older.hide')}
               </button>
             </p>
           </>
@@ -163,6 +118,7 @@ export function SetUp({
       </section>
     </>
   )
+  /* moved:end */
 }
 
 /**

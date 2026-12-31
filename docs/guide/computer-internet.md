@@ -1,6 +1,6 @@
 # Use the computer's internet over the USB cable
 
-*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*
+*Checked against the app's code on 2026-12-31. Not tried on a real handheld yet.*
 
 A handheld with no Wi-Fi can use the internet of your computer. The cable carries it. Nothing is saved on the handheld or the card, and nothing on your computer is changed by the app.
 
@@ -48,9 +48,9 @@ If it works, the screen says **Connected**. An address on the internet answered 
 
 If a Wi-Fi connection is on, the handheld keeps its Wi-Fi route. The computer's connection is used for the test only.
 
-## Names do not work yet
+## Connected, but names could not be looked up
 
-This version starts the connection and checks an address on the internet. It does not set up the handheld's names (DNS). If a web address name does not open, try the address of the site.
+Games and updates use names such as github.com. The handheld asks your computer to look them up. The screen tests this too, and says so when it does not work: "Names such as github.com could not be looked up". The connection is there, but most programs won't reach the internet with it. Turn the sharing switch on your computer off and on again, then choose **Check again**.
 
 ## Which way for which computer
 
