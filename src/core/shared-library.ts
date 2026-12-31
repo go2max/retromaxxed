@@ -39,6 +39,10 @@ export const LIBRARY_LIMIT_FOR_TESTS = LIBRARY_LIMITS
 const HEX64 = /^[0-9a-f]{64}$/
 const HEX16 = /^[0-9a-f]{16}$/
 const DAY = /^\d{4}-\d{2}-\d{2}$/
+/** The same patterns, for the indie games module. */
+export const HEX64_RE = HEX64
+export const HEX16_RE = HEX16
+export const DAY_RE = DAY
 const CONSOLE = /^[a-z0-9][a-z0-9-]{0,39}$/
 
 export function sha256Hex(bytes: Uint8Array): string {
@@ -134,7 +138,8 @@ export function parseIndex(text: string): ParseResult<LoadedIndex> {
   for (const entry of raw) {
     const item = checkItem(entry)
     if (item) items.push(item)
-    else if (!(isRecord(entry) && entry['hidden'] === true)) skipped++
+    // Indie games (kind "game") are read by indie-library.ts, which counts its own damaged entries.
+    else if (!(isRecord(entry) && (entry['hidden'] === true || entry['kind'] === 'game'))) skipped++
   }
   return { ok: true, value: { items, skipped } }
 }

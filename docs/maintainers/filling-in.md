@@ -127,6 +127,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/collections/tool.tsx` | tools | 1 text, 2 radio, 1 select, 1 search | 255, 272, 275, 283, 299 | Typed by the person | Nothing is filled in yet |
 | `tools/patches/tool.tsx` | tools | 2 text | 158, 227 | Typed by the person | Nothing is filled in yet |
 | `LibraryPage.tsx` | (top level) | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `IndieGames.tsx` | (top level) | 1 choice (It works / There is a problem) | — | The handheld's name is not known to the app, so it says "not known to the app". The system is the app's version and this computer's system | Nothing is sent by the app. The tester words are shown before the form opens, and the person submits the form on GitHub |
 | `format/FormatCardScreen.tsx` | format | 4 checkbox or text, 1 text (name of the games card) | 165, 195, 254, 259 | The games card's name, ROMS2 for a second card, from the system's own warnings (`cardPlanFor`), with the reason and a Change button. Backup and the erase confirmation are never filled in | Erasing a card is always typed by the person; the name is asked when the system's warnings don't say **Always asked** (erase): no suggestion in either way. |
 | `games/CollectionFromFilter.tsx` | games | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `games/FilterPanel.tsx` | games | 20 text, numeric | — | Typed by the person | Nothing is filled in yet |

@@ -23,7 +23,7 @@ import type { SafeFilesStatus } from '../main/safe-files-ipc'
 import type { UpdateView } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
-import { libraryApi } from './library-api'
+import { indieApi, libraryApi } from './library-api'
 import type { NewCardsView, PairCardInfo, PairReply, PairViews } from '../main/new-cards'
 
 /** What each card is doing (see tools.ts jobStatus). */
@@ -202,6 +202,7 @@ const api = {
   ...handheldApi,
   ...savesApi,
   ...libraryApi,
+  ...indieApi,
   move: moveApi,
   newCards: newCardsApi,
   format: formatApi,

@@ -30,3 +30,9 @@
 .library-page .callout {
   margin: 1rem 0;
 }
+
+.indie-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.75rem 0;
+}
