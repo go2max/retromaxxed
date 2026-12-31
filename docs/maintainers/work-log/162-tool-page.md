@@ -31,7 +31,9 @@ while it is unchanged.
 - House tests named in the brief pass (one row added to docs/maintainers/filling-in.md).
 
 ## Not done or not tested
-- Not pressed in the running app through the window: the list is empty, so no entry can be pressed.
+- Pressed in the running app with a made-up entry: `scripts/walk/community-tools.mjs` (all presses pass). Faults it found
+  and that were fixed: no tools folder on the sample card (copy failed); a copy after Undo was refused; the page showed
+  stale state after a copy or an Undo.
 - Not tried on a real handheld or real card. Undo is tested on temp folders only.
 
 ## If this breaks, look at
