@@ -1,5 +1,6 @@
 import { ipcRenderer } from 'electron'
 import type { LibraryLoad } from '../main/library'
+import type { GamesLoad } from '../main/indie-library'
 import type { OpenView } from '../core/save-share'
 
 /*
@@ -27,4 +28,18 @@ export const libraryApi = {
   libraryMine: (): Promise<{ setAside: boolean; lines: MineLine[] }> => ipcRenderer.invoke('library:mine'),
   libraryForget: (): Promise<{ ok: true }> => ipcRenderer.invoke('library:forget'),
   libraryReport: (id: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('library:report', id)
+}
+
+/** The bridge for indie games (#302). Ids, card ids and choices only. Nothing here sends anything by itself. */
+export const indieApi = {
+  indieGames: (): Promise<GamesLoad> => ipcRenderer.invoke('indie:games'),
+  indieSettingGet: (): Promise<{ on: boolean; unreadable: boolean }> => ipcRenderer.invoke('indie:setting-get'),
+  indieSettingSet: (on: boolean): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('indie:setting-set', on),
+  indieInstallCheck: (id: string, cardId: string): Promise<{ ok: true; text: string } | { ok: false; reason: string }> =>
+    ipcRenderer.invoke('indie:install-check', id, cardId),
+  indieInstall: (id: string, cardId: string): Promise<{ ok: boolean; text: string }> => ipcRenderer.invoke('indie:install', id, cardId),
+  indieTellText: (id: string, choice: 'works' | 'problem'): Promise<{ ok: true; text: string } | { ok: false; reason: string }> =>
+    ipcRenderer.invoke('indie:tell-text', id, choice),
+  indieTell: (id: string, choice: 'works' | 'problem'): Promise<{ ok: boolean }> => ipcRenderer.invoke('indie:tell', id, choice),
+  indieSource: (id: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('indie:source', id)
 }

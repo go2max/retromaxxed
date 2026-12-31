@@ -40,6 +40,11 @@ export function setLibraryFetch(fn: FetchLike): void {
   fetchFn = fn
 }
 
+/** The same fetch the library page uses, so the indie games read the library the same way. */
+export function libraryFetch(): FetchLike {
+  return fetchFn
+}
+
 const repo = (): string => LIBRARY_REPO
 const base = (): string => libraryBase(repo())
 

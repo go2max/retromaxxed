@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
  * computer's clipboard or folders). The file-level review of each one is in the work log for issue 359.
  */
 const GATED: Record<string, string> = {
+  'indie:install': 'indie-library.ts',
   'saves:apply': 'saves.ts',
   'saves:copies-apply': 'saves.ts',
   'backuprestore:apply': 'saves.ts',
@@ -177,6 +178,8 @@ const NOT_CARD = new Set<string>([
   'library:record',
   'library:report',
   'library:take',
+  // Indie games (#302): the list, the tester switch, the install preview, the tester form and the source link. Read or open a link only.
+  'indie:games', 'indie:setting-get', 'indie:setting-set', 'indie:install-check', 'indie:tell-text', 'indie:tell', 'indie:source',
   'links:device-context',
   'links:handheld-app',
   'links:project',
