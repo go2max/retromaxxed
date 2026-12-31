@@ -60,9 +60,13 @@ const waitText = async (t, ms = 8000) => { const end = Date.now() + ms; while (D
 const fakeOpen = (paths) => app.evaluate(({ dialog }, fp) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: fp }) }, paths)
 const fakeCancel = () => app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] }) })
 const fakeSave = (p) => app.evaluate(({ dialog }, fp) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: fp }) }, p)
+// A tool that is open stays open when the Tools tab is clicked (by design), so go Back to tools first, as a person does.
 const openTool = async (title) => {
+  const back = page.getByRole('button', { name: 'Back to tools' })
+  if (await back.count()) { await back.first().click(); await page.waitForTimeout(300) }
   await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
-  await page.locator('li', { has: page.getByText(title, { exact: true }) }).first().locator('button').first().click()
+  const open = page.locator('li', { has: page.getByText(title, { exact: true }) }).first().locator('button').first()
+  await open.scrollIntoViewIfNeeded(); await open.click()
   await page.waitForTimeout(700)
 }
 const backToTools = async () => { await page.getByRole('button', { name: 'Back to tools' }).click().catch(() => {}); await page.waitForTimeout(400) }
@@ -159,6 +163,57 @@ await check('Join and shrink: Stop halfway', async () => {
   await page.waitForTimeout(1500)
   if (listTree(psx).some((f) => /Walk Long/.test(f) && f !== 'Walk Long (Disc 1).cue' && f !== 'Walk Long (Disc 2).cue' && !/\.(bin|cue)$/.test(f))) return 'a half-made file is left: ' + listTree(psx).filter((f) => /Walk Long/.test(f)).join(', ')
   if (!sameSnapshot(before, cardFiles(sd))) return 'the card is not as it was before the Stop'
+  return null
+})
+
+// 2. Let games rest: a game with a save is set aside, seen in the resting list, and brought back.
+// The game list as the Games tab shows it: from its filters to the Tools list that follows it on the page.
+const gamesTab = async () => { await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(900); const t = await body(); return t.slice(t.indexOf('All consoles'), t.indexOf('Check and repair')) }
+await check('Let games rest', async () => {
+  const sd = sampleDir()
+  const gba = join(sd, 'EASYROMS', 'gba')
+  const GAME = 'Copper Lagoon (USA).zip', SAVE = 'Copper Lagoon (USA).srm'
+  if (!existsSync(join(gba, SAVE))) writeFileSync(join(gba, SAVE), Buffer.alloc(512, 9))   // a save next to the game
+  const gameBytes = readFileSync(join(gba, GAME))
+  const glBefore = readFileSync(join(gba, 'gamelist.xml'), 'utf8')
+  const saveBytes = readFileSync(join(gba, SAVE))
+  const before = cardFiles(sd)
+  await backToTools()
+  const listBefore = await gamesTab()
+  const restDir = join(WORK, 'resting'); mkdirSync(restDir, { recursive: true })
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(600)
+  await openTool('Let games rest')
+  await page.getByRole('button', { name: 'Look at the games on the card' }).click(); await page.waitForTimeout(2000)
+  await page.locator('li', { has: page.getByText(GAME, { exact: true }) }).first().locator('input[type=checkbox]').click({ force: true })
+  await fakeOpen([restDir])
+  await page.getByRole('button', { name: 'Let this game rest' }).click()
+  if (!(await page.locator('.rest-message').waitFor({ timeout: 20000 }).then(() => true, () => false))) return 'the screen says nothing after Let this game rest'
+  await page.waitForTimeout(1500)
+  if (existsSync(join(gba, GAME))) return 'the game is still on the card'
+  if (!readFileSync(join(gba, SAVE)).equals(saveBytes)) return 'the save changed while resting'
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(300)
+  await openTool('Let games rest')
+  await page.getByRole('button', { name: 'Look at the resting games' }).click(); await page.waitForTimeout(2000)
+  const row = page.locator('li', { has: page.getByText(GAME, { exact: true }) }).first()
+  if (!(await row.count())) return 'the resting list does not show ' + GAME
+  await row.locator('input[type=checkbox]').click({ force: true })
+  await page.getByRole('button', { name: 'Bring this game back' }).click()
+  if (!(await page.locator('.rest-message').waitFor({ timeout: 20000 }).then(() => true, () => false))) return 'the screen says nothing after Bring this game back'
+  await page.waitForTimeout(1500)
+  if (!existsSync(join(gba, GAME))) return 'the game is not back on the card'
+  if (!readFileSync(join(gba, GAME)).equals(gameBytes)) return 'the game is not the same bytes as before'
+  if (!readFileSync(join(gba, SAVE)).equals(saveBytes)) return 'the save is not the same as before'
+  await backToTools()
+  const listAfter = await gamesTab()
+  if (listAfter !== listBefore) return 'the game list is not the same as before the rest'
+  // The game list file: the same lines as before. Its entry goes to the end of the file, so the order of lines may differ.
+  const gl = 'EASYROMS/gba/gamelist.xml'
+  const rest = (snap) => { const r = { ...snap }; delete r[gl]; return r }
+  if (!sameSnapshot(rest(before), rest(cardFiles(sd)))) return 'the card is not the same as before, apart from the game list'
+  const lines = (t) => t.split('\n').sort().join('\n')
+  const glNow = readFileSync(join(gba, 'gamelist.xml'), 'utf8')
+  if (lines(glNow) !== lines(glBefore)) return 'the game list file has other lines than before'
+  if (glNow.split('\n').some((l) => l !== '' && l.trim() === '')) return 'the game list file has a blank line that was not there before'
   return null
 })
 
