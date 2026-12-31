@@ -18,6 +18,10 @@ on:
       - src/core/system-part.ts
       - test/composed-disk.test.ts
       - test/mac-disk.test.ts
+      - src/core/mac-update.ts
+      - src/main/mac-update.ts
+      - scripts/check-mac-update.mjs
+      - test/mac-update.test.ts
       - .github/workflows/mac-disk.yml
 
 permissions:
@@ -47,9 +51,32 @@ jobs:
       - run: npx vitest run test/composed-disk.test.ts
         env:
           RK3326_COMPOSED_DISK: '1'
+      # The Mac copy's own update on this Mac: two tiny signed bundles, a local source, no network. Downloads, checks,
+      # swaps in, starts the new copy and removes the hidden old one.
+      - name: Mac copy's own update
+        # By hand also with the newest published release, over the network.
+        run: node scripts/check-mac-update.mjs ${{ github.event_name == 'workflow_dispatch' && '--real' || '' }}
       # Measurement only, for the owner: how long the first and second games-list read take on this Mac, split into
       # walking folders, opening files and the rest. Never fails the run.
       - name: Time the games list (measurement only)
         if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         run: node scripts/measure-open.mjs
+      # Measurement only, for the owner: what GitHub answers for the app's update address, both names and the fixed
+      # repository number. Redirects are not followed, so a moved name shows as 301. Never fails the run.
+      - name: Ask GitHub for the release (measurement only)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          for address in \
+            "current name|https://api.github.com/repos/go2max/retromaxxed/releases/latest" \
+            "old name|https://api.github.com/repos/go2max/rk3326-studio/releases/latest" \
+            "fixed number|https://api.github.com/repositories/1513992429/releases/latest"; do
+            label="${address%%|*}"
+            url="${address#*|}"
+            body="$(mktemp)"
+            status="$(curl -s -o "$body" -w '%{http_code}' -H 'accept: application/vnd.github+json' "$url" || echo failed)"
+            tag="$(jq -r '.tag_name // "-"' "$body" 2>/dev/null || echo '-')"
+            echo "$label: status $status, tag_name $tag"
+            rm -f "$body"
+          done

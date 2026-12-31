@@ -12,17 +12,20 @@
  * The check on start is quiet and can be switched off. "Check for updates" always works. With the switch off, nothing
  * is sent by the app on its own. Only the window's own button sends a request.
  */
-import { app, ipcMain, net, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, net, shell } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { access, constants, mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 // The whole package, not a named import: it is a CommonJS module, and a named import stops the app from starting.
 import electronUpdater from 'electron-updater'
+import { macStartup, macUpdatesInPlace, macUpdater, macView, registerMacUpdateHandlers, type MacView } from './mac-update'
 import {
   DEFAULT_UPDATE_SETTINGS,
   DownloadRefused,
   LATEST_API,
   MAX_JSON_BYTES,
+  RECHECK_MS,
+  REPO_ID_API,
   parseRelease,
   parseVersion,
   readChecked,
@@ -31,6 +34,7 @@ import {
   isNewer,
   versionText,
   type AppUpdateSettings,
+  type CheckFailure,
   type FetchLike
 } from '../core/app-update'
 
@@ -57,6 +61,7 @@ export type UpdateState =
   | { kind: 'downloading'; version: string }
   | { kind: 'ready'; version: string; busy: boolean }
   | { kind: 'failed'; reason: string }
+  | { kind: 'check-failed'; failure: CheckFailure; resetAt: number | null }
 
 /** The part of electron-updater this module uses. Tests give a fake one. */
 export interface Updater {
@@ -73,6 +78,34 @@ export interface Updater {
 
 let settings: AppUpdateSettings = { ...DEFAULT_UPDATE_SETTINGS }
 let state: UpdateState = { kind: 'idle' }
+/** When the last check that found a version or "no newer one" finished. Null until one has. */
+let checkedAt: number | null = null
+/** The last check that failed, automatic or by hand. Settings shows it; a later good check clears it. */
+let lastFailure: { failure: CheckFailure; resetAt: number | null; at: number } | null = null
+
+/** Every state change goes here: the window hears it at once, with no polling. */
+function put(next: UpdateState): void {
+  state = next
+  if (next.kind === 'current' || next.kind === 'available' || next.kind === 'skipped' || next.kind === 'none-published') {
+    checkedAt = Date.now()
+    lastFailure = null
+  }
+  broadcast()
+}
+
+function broadcast(): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send('update:changed', view(state))
+  }
+}
+
+/** A failed check: its reason is kept for Settings and written to the console. Only a check by hand shows it in the line. */
+function failCheck(failure: CheckFailure, resetAt: number | null, manual: boolean): void {
+  lastFailure = { failure, resetAt, at: Date.now() }
+  console.warn(`[update] check failed: ${failure}`)
+  if (manual) put({ kind: 'check-failed', failure, resetAt })
+  else put(quietState())
+}
 let running: Promise<void> | null = null
 let retryTimer: NodeJS.Timeout | null = null
 /** Set by the caller: true when no card job, plan, check, compare, tool or flash is running. */
@@ -145,14 +178,20 @@ function realUpdaterFor(): Updater {
 export async function startUpdateChecks(freeNow: () => boolean): Promise<void> {
   isFree = freeNow
   loadSettings()
-  inPlace = isInstalledWindows() || (await isWritableAppImage())
-  if (inPlace && !updater) attachUpdater(realUpdaterFor())
+  if (process.platform === 'darwin') macStartup()
+  inPlace = isInstalledWindows() || (await isWritableAppImage()) || (process.platform === 'darwin' && (await macUpdatesInPlace()))
+  if (inPlace && !updater) attachUpdater(process.platform === 'darwin' ? macUpdater : realUpdaterFor())
   if (!settings.enabled) {
-    state = { kind: 'off' }
+    put({ kind: 'off' })
     return
   }
   const timer = setTimeout(() => void runCheck(false), FIRST_CHECK_MS)
   timer.unref()
+  // Once a day while the app is open. Off, or busy, means nothing is sent: the next day tries again.
+  const daily = setInterval(() => {
+    if (settings.enabled && isFree()) void runCheck(false)
+  }, RECHECK_MS)
+  daily.unref()
 }
 
 function attachUpdater(u: Updater): void {
@@ -161,25 +200,25 @@ function attachUpdater(u: Updater): void {
     // Downloads only after the person pressed for this version. Otherwise the line stays "out".
     if (!wantInstall) return
     if (!isFree()) {
-      state = { kind: 'waiting' }
+      put({ kind: 'waiting' })
       return
     }
-    state = { kind: 'downloading', version: pendingVersion ?? '' }
+    put({ kind: 'downloading', version: pendingVersion ?? '' })
     void u.downloadUpdate().catch(() => {
-      state = { kind: 'failed', reason: "Couldn't download the update. The copy you have keeps working." }
+      put({ kind: 'failed', reason: "Couldn't download the update. The copy you have keeps working." })
     })
   })
   u.on('update-not-available', () => {
-    state = { kind: 'current' }
+    put({ kind: 'current' })
   })
   u.on('update-downloaded', () => {
     if (!pendingVersion) return
-    state = { kind: 'ready', version: pendingVersion, busy: !isFree() }
+    put({ kind: 'ready', version: pendingVersion, busy: !isFree() })
   })
   u.on('error', () => {
     if (state.kind === 'downloading' || state.kind === 'checking') {
       wantInstall = false
-      state = { kind: 'failed', reason: "Couldn't update just now. The copy you have keeps working." }
+      put({ kind: 'failed', reason: "Couldn't update just now. The copy you have keeps working." })
     }
   })
 }
@@ -206,55 +245,85 @@ function quietState(): UpdateState {
   return settings.enabled ? { kind: 'idle' } : { kind: 'off' }
 }
 
+async function fetchJson(url: string): Promise<unknown> {
+  const bytes = await readChecked(fetchFn, url, { ...JSON_LIMITS, ...(testStallMs ? { stallMs: testStallMs } : {}) })
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    throw new DownloadRefused('http')
+  }
+}
+
+/**
+ * The release answer. The name first. When that is a refused redirect or a 404 (the repository was renamed), the fixed
+ * repository number is asked once more. Nothing else is tried.
+ */
+async function fetchRelease(): Promise<unknown> {
+  try {
+    return await fetchJson(LATEST_API)
+  } catch (error) {
+    if (!(error instanceof DownloadRefused) || (error.problem !== 'redirects' && error.problem !== 'not-found')) throw error
+    const nameProblem = error.problem
+    try {
+      return await fetchJson(REPO_ID_API)
+    } catch (second) {
+      // The name gave a redirect and the number says nothing: the page is gone or moved.
+      if (second instanceof DownloadRefused && second.problem === 'not-found' && nameProblem === 'redirects') throw new DownloadRefused('redirects')
+      throw second
+    }
+  }
+}
+
 async function doCheck(manual: boolean): Promise<void> {
   // Off means no request by itself. The window's own button is the only way to check then.
   if (!manual && !settings.enabled) return
   // A downloaded update waits for its install. Checking again would only replace the line.
   if (installing || wantInstall || state.kind === 'ready') return
   if (!isFree()) {
-    if (manual) state = { kind: 'waiting' }
+    if (manual) put({ kind: 'waiting' })
     else scheduleRetry()
     return
   }
-  state = { kind: 'checking' }
+  put({ kind: 'checking' })
   try {
-    const bytes = await readChecked(fetchFn, LATEST_API, { ...JSON_LIMITS, ...(testStallMs ? { stallMs: testStallMs } : {}) })
-    let json: unknown
-    try {
-      json = JSON.parse(new TextDecoder().decode(bytes))
-    } catch {
-      throw new DownloadRefused('http')
-    }
-    const parsed = parseRelease(json)
+    const parsed = parseRelease(await fetchRelease())
     if (!parsed.ok) {
       // A draft or pre-release is never the newest published one, so this is only a damaged answer.
       if (parsed.reason === 'broken') throw new DownloadRefused('http')
-      state = { kind: 'current' }
+      put({ kind: 'current' })
       return
     }
     const version = versionText(parsed.release.version)
     if (!isNewer(parsed.release.version, current)) {
-      state = { kind: 'current' }
+      put({ kind: 'current' })
       return
     }
     if (settings.skipped === version) {
-      state = { kind: 'skipped', version }
+      put({ kind: 'skipped', version })
       return
     }
     pendingVersion = version
     if (!inPlace || !updater) {
-      state = { kind: 'available', version, inPlace: false }
+      put({ kind: 'available', version, inPlace: false })
       return
     }
     // Only shown here. electron-updater checks and downloads after the person's press (startInstallOnClose).
-    state = { kind: 'available', version, inPlace: true }
+    put({ kind: 'available', version, inPlace: true })
   } catch (error) {
     if (error instanceof DownloadRefused && error.problem === 'not-found') {
-      state = { kind: 'none-published' }
+      put({ kind: 'none-published' })
       return
     }
-    // Automatic checks stay quiet about failures. Only the window's own button shows the line.
-    state = manual ? { kind: 'failed', reason: "Couldn't check. Try again later." } : quietState()
+    const problem = error instanceof DownloadRefused ? error.problem : 'http'
+    const failure: CheckFailure =
+      problem === 'offline' ? 'offline'
+      : problem === 'limited' ? 'limited'
+      : problem === 'github' ? 'github'
+      : problem === 'stalled' ? 'timeout'
+      : problem === 'redirects' ? 'moved'
+      : 'unreadable'
+    const resetAt = error instanceof DownloadRefused && error.reset !== null ? error.reset * 1000 : null
+    failCheck(failure, resetAt, manual)
   }
 }
 
@@ -272,7 +341,7 @@ export async function setUpdateEnabled(on: boolean): Promise<UpdateState> {
   await saveSettings({ ...settings, enabled: on })
   if (!on && retryTimer) clearTimeout(retryTimer)
   if (!on) retryTimer = null
-  if (!installing && state.kind !== 'ready') state = on ? { kind: 'idle' } : { kind: 'off' }
+  if (!installing && state.kind !== 'ready') put(on ? { kind: 'idle' } : { kind: 'off' })
   return state
 }
 
@@ -281,7 +350,7 @@ export async function skipUpdate(value: unknown): Promise<UpdateState> {
   if (!parsed) throw new Error('Unknown version')
   const version = versionText(parsed)
   await saveSettings({ ...settings, skipped: version })
-  state = { kind: 'skipped', version }
+  put({ kind: 'skipped', version })
   return state
 }
 
@@ -292,12 +361,12 @@ let wantInstall = false
 export async function startInstallOnClose(): Promise<UpdateState> {
   if (state.kind !== 'available' || !state.inPlace || !updater || installing) return state
   wantInstall = true
-  state = { kind: 'downloading', version: state.version }
+  put({ kind: 'downloading', version: state.version })
   try {
     await updater.checkForUpdates()
   } catch {
     wantInstall = false
-    state = { kind: 'failed', reason: "Couldn't update just now. The copy you have keeps working." }
+    put({ kind: 'failed', reason: "Couldn't update just now. The copy you have keeps working." })
   }
   return state
 }
@@ -306,7 +375,7 @@ export async function startInstallOnClose(): Promise<UpdateState> {
 export function restartNow(): UpdateState {
   if (state.kind !== 'ready' || !updater) return state
   if (!isFree()) {
-    state = { ...state, busy: true }
+    put({ ...state, busy: true })
     return state
   }
   installing = true
@@ -331,12 +400,30 @@ export function openReleasesPage(): Promise<void> {
 }
 
 /** What the window gets: the state, and whether the check on start is on. Two things: a check by hand works with it off. */
-export type UpdateView = UpdateState & { onStart: boolean }
+export type UpdateView = UpdateState & {
+  onStart: boolean
+  /** The version this app is, as the app says it. */
+  running: string
+  /** When the last check that reached an answer finished, or null. */
+  checkedAt: number | null
+  /** The last failed check, for Settings. */
+  lastFailure: { failure: CheckFailure; resetAt: number | null; at: number } | null
+  /** The Mac copy's own lines: its place, and the Intel copy on an Apple chip. */
+  mac: MacView
+}
 
-const view = (now: UpdateState): UpdateView => ({ ...now, onStart: settings.enabled })
+const view = (now: UpdateState): UpdateView => ({
+  ...now,
+  onStart: settings.enabled,
+  running: app.getVersion(),
+  checkedAt,
+  lastFailure,
+  mac: macView()
+})
 
 /** The window's side: state, Check for updates, the switch, Skip, Restart now and Open on GitHub. */
 export function registerUpdateHandlers(): void {
+  registerMacUpdateHandlers(() => isFree(), async () => view(state), broadcast)
   ipcMain.handle('update:get', (): UpdateView => view(state))
   ipcMain.handle('update:check', async (): Promise<UpdateView> => view(await checkNow()))
   ipcMain.handle('update:set-enabled', async (_event, value: unknown): Promise<UpdateView> => {
@@ -348,6 +435,11 @@ export function registerUpdateHandlers(): void {
   ipcMain.handle('update:install-on-close', async (): Promise<UpdateView> => view(await startInstallOnClose()))
   ipcMain.handle('update:open-page', (): Promise<void> => openReleasesPage())
   app.on('quit', (_event, exitCode: number) => onAppQuit(exitCode))
+}
+
+/** Test hook: the view as the window gets it. */
+export function currentView(): UpdateView {
+  return view(state)
 }
 
 /** Test hooks only: a fake updater, a fake GitHub and the busy check, without Electron. */
@@ -374,7 +466,9 @@ export const testHooks = {
     installing = on
   },
   reset: (): void => {
-    state = { kind: 'idle' }
+    checkedAt = null
+    lastFailure = null
+    put({ kind: 'idle' })
     installing = false
     wantInstall = false
     pendingVersion = null

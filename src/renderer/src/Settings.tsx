@@ -4,6 +4,7 @@ import { HelpLevelControl } from './help-level/HelpLevelControl'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { SafeFilesSettings } from './safe-files/SafeFilesSettings'
 import { AppUpdateLine } from './AppUpdateLine'
+import { useUpdateView } from './update-store'
 import { SettingsPlaceNote } from './SettingsPlaceNote'
 
 /**
@@ -137,26 +138,24 @@ function AboutPart() {
 
 /**
  * The small line beside "Settings" in the sidebar: an update that is ready, or a problem Safe files has to report.
- * It is read now and again every 15 seconds. If a read fails, it says so; it never shows "fine" for a failed read.
+ * The update part comes at once from the main process. Safe files is read every 15 seconds. If a read fails, it says so.
  */
 export function SettingsSignal() {
-  const [updateReady, setUpdateReady] = useState(false)
-  const [updateOut, setUpdateOut] = useState<string | null>(null)
+  const { view, readFailed } = useUpdateView()
   const [safeFilesLook, setSafeFilesLook] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [safeFilesFailed, setSafeFilesFailed] = useState(false)
 
   useEffect(() => {
     let stopped = false
     const read = () => {
-      Promise.all([window.studio.update.get(), window.studio.safeFiles.status()])
-        .then(([update, safe]) => {
+      window.studio.safeFiles
+        .status()
+        .then((safe) => {
           if (stopped) return
-          setFailed(false)
-          setUpdateReady(update.kind === 'ready')
-          setUpdateOut(update.kind === 'available' ? update.version : null)
+          setSafeFilesFailed(false)
           setSafeFilesLook(safe.unreadable || safe.note !== null)
         })
-        .catch(() => !stopped && setFailed(true))
+        .catch(() => !stopped && setSafeFilesFailed(true))
     }
     read()
     const timer = window.setInterval(read, 15000)
@@ -166,7 +165,14 @@ export function SettingsSignal() {
     }
   }, [])
 
-  const words = settingsSignalWords({ updateReady, updateOut, safeFilesLook, failed })
+  const updateReady = view?.kind === 'ready'
+  const updateOut = view?.kind === 'available' ? view.version : null
+  // A failed automatic check is shown in Settings, not here: only a read that failed counts as a failed read.
+  const failed = safeFilesFailed || readFailed
+  // One at a time, in the order they can be done: first the place, then the faster version.
+  const mac = view?.mac
+  const macHint = mac?.place && !mac.placeDeclined ? 'Not in Applications yet' : mac?.chip === 'offer' ? 'Faster version for your Mac' : null
+  const words = settingsSignalWords({ updateReady, updateOut, macHint, safeFilesLook, failed })
   if (words.length === 0) return null
   return (
     <p className="settings-signal" role="status">
