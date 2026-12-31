@@ -53,3 +53,21 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
         run: node scripts/measure-open.mjs
+      # Measurement only, for the owner: what GitHub answers for the app's update address, both names and the fixed
+      # repository number. Redirects are not followed, so a moved name shows as 301. Never fails the run.
+      - name: Ask GitHub for the release (measurement only)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: |
+          for address in \
+            "current name|https://api.github.com/repos/go2max/retromaxxed/releases/latest" \
+            "old name|https://api.github.com/repos/go2max/rk3326-studio/releases/latest" \
+            "fixed number|https://api.github.com/repositories/1513992429/releases/latest"; do
+            label="${address%%|*}"
+            url="${address#*|}"
+            body="$(mktemp)"
+            status="$(curl -s -o "$body" -w '%{http_code}' -H 'accept: application/vnd.github+json' "$url" || echo failed)"
+            tag="$(jq -r '.tag_name // "-"' "$body" 2>/dev/null || echo '-')"
+            echo "$label: status $status, tag_name $tag"
+            rm -f "$body"
+          done
