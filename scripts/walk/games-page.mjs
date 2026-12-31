@@ -4,11 +4,11 @@
 // Only the open and save dialogs are faked (in the main process). Each run gets its own settings folder.
 import { _electron as electron } from 'playwright-core'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const ROOT = resolve(process.cwd())
-const WORK = mkdtempSync(join(tmpdir(), 'walk-games-'))
+const WORK = mkdtempSync('/tmp/claude-0/s/511726110536/scratchpad/work/wg-page/run-')
 const PACK = join(WORK, 'pack')
 mkdirSync(PACK, { recursive: true })
 writeFileSync(join(PACK, 'Alpha.gb'), 'GBTEST-ALPHA-0001')
@@ -260,6 +260,61 @@ await check('duplicates: Undo in History puts the card back identical', async ()
 })
 await page.getByRole('tab', { name: 'Games', exact: true }).click(); await page.waitForTimeout(700)
 
+// ---- 4. Edit game details: tidy the titles of a whole console, then Undo in History ----
+const beforeTidy = gameFiles()
+await check('details: tidy titles of a whole console shows a preview', async () => {
+  await openTool('Edit game details')
+  const sel = page.getByLabel('Console', { exact: true })
+  const opt = await sel.locator('option').evaluateAll((os) => os.find((o) => /Game Boy Advance/.test(o.textContent))?.value ?? '')
+  if (!opt) return 'no Game Boy Advance in the console list'
+  await sel.selectOption(opt); await page.waitForTimeout(1200)
+  await page.getByLabel(/^Tidy titles/).check(); await page.waitForTimeout(300)
+  await page.getByRole('button', { name: 'Select shown', exact: true }).click(); await page.waitForTimeout(300)
+  await page.getByRole('button', { name: 'Preview changes', exact: true }).click(); await page.waitForTimeout(2500)
+  const t = await body()
+  const m = t.match(/(\d[\d,]*) games? would change/)
+  if (!m) return 'the preview does not say how many games would change'
+  if (Number(m[1].replace(/,/g, '')) === 0) return 'nothing to tidy on the sample card, so this proved nothing'
+  return ''
+})
+await check('details: apply writes the tidy titles to the card', async () => {
+  await page.getByRole('button', { name: /^Apply \d/ }).click(); await page.waitForTimeout(2500)
+  const f = listTree(sampleDir()).find((p) => /^EASYROMS[\\/]gba[\\/]gamelist\.xml$/.test(p))
+  if (!f) return 'no gamelist.xml was written for Game Boy Advance'
+  const names = [...readFileSync(join(sampleDir(), f), 'utf8').matchAll(/<name>([^<]*)<\/name>/g)].map((m) => m[1])
+  if (names.length === 0) return 'the gamelist has no titles'
+  const left = names.filter((n) => /\(USA\)/.test(n))
+  if (left.length) return `${left.length} titles still show (USA) on the card, e.g. ${left[0]}`
+  return names.some((n) => n === 'Copper Lagoon') ? '' : 'Copper Lagoon is not tidied on the card'
+})
+await check('details: Undo in History puts the card back identical', async () => {
+  await undoFromHistory()
+  return gameFiles() === beforeTidy ? '' : 'the games on the card are not identical to before'
+})
+await backToTools()
+
+// ---- 5. Export game list: the HTML file opened as text; the right names and count; no computer folder name ----
+const { writeFileSync: wf, mkdirSync: md, existsSync: ex } = await import('node:fs')
+md(join(WORK, 'export'), { recursive: true })
+const htmlPath = join(WORK, 'export', 'game-list.html')
+await check('export: saves an HTML game list to a folder on this computer', async () => {
+  await openTool('Export your game list')
+  const count = (await body()).match(/(\d[\d,]*) games? on \d+ consoles?/)
+  await fakeSave(htmlPath)
+  await page.getByRole('button', { name: 'Save as web page (HTML)', exact: true }).click(); await page.waitForTimeout(2000)
+  if (!ex(htmlPath)) return 'no HTML file was written'
+  const html = readFileSync(htmlPath, 'utf8')
+  const m = html.match(/(\d[\d,]*) games on (\d+) consoles/)
+  if (!m) return 'the HTML does not say how many games it lists'
+  const shownCount = (await body()).match(/Saved (\d[\d,]*) games/)
+  if (!shownCount) return 'the window does not say how many games were saved'
+  if (shownCount[1] !== m[1]) return `the window says ${shownCount[1]} games, the file says ${m[1]}`
+  const leaks = [sampleDir(), WORK, tmpdir(), homedir(), 'rk3326-studio-sample', '/tmp/', '/home/', 'wgp-', 'walk-games-']
+  const leak = leaks.find((x) => x && html.includes(x))
+  if (leak) return 'the file shows a folder name of this computer: ' + leak
+  if (!html.includes('Copper Lagoon')) return 'the names on the card are not in the file'
+  return ''
+})
 console.log(results.map(([n, s]) => `${s === 'pass' ? 'pass' : s}  ${n}`).join('\n'))
 console.log('page errors:', errors.length ? errors.join(' | ') : 'none')
 await app.close()
