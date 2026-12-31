@@ -100,7 +100,7 @@ interface Outcome {
 const mb = (bytes: number) =>
   bytes < 1e6 ? `${Math.max(1, Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 
-function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreenProps) {
+function Screen({ driveId, run, cancel, progress, openTool, start, startId }: ToolScreenProps) {
   const help = useHelpLevel()
   // "Do it for me" shows the filled-in console with its reason and a Change control. Until the person has answered,
   // or in "Let me decide", every choice is shown open.
@@ -119,6 +119,8 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
   const waitingDrop = useRef(false)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
+  /** True while the copy runs, so the progress line says "Copying" and not "Reading". */
+  const [copying, setCopying] = useState(false)
   // Off unless the person ticks it. The copy never waits for the test.
   const [testAfter, setTestAfter] = useState(false)
   const [tests, setTests] = useState<CopyTestView | null>(null)
@@ -270,7 +272,9 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
     setBusy(true)
     setMessage(null)
     setTests(null)
+    setCopying(true)
     const value = explain(await run('copy', { planId: plan.planId, choices, zipFolders, anyway, testAfter }))
+    setCopying(false)
     setBusy(false)
     if (!value) return afterCopy()
     if (value.status === 'refused') {
@@ -338,7 +342,16 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
             ))}
           </div>
         )}
-        {progress && <p className="muted small">Reading {mb(progress.done)} of {mb(progress.total)}…</p>}
+        {progress && (
+          <p className="muted small">
+            {copying ? 'Copying' : 'Reading'} {mb(progress.done)} of {mb(progress.total)}…{' '}
+            {copying && (
+              <button type="button" className="outline" onClick={cancel}>
+                Stop
+              </button>
+            )}
+          </p>
+        )}
         {message && (
           <p role="status" className="importer-message">
             {message}

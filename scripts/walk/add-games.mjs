@@ -221,6 +221,43 @@ if (process.env.ONLY === undefined || process.env.ONLY.includes('d')) {
   await gamesTab()
 }
 
+// Case (e): Stop in the middle of a large copy (a 1.5 GB made-up file). No half file on the card, the right words, and Add again works.
+if (process.env.ONLY === undefined || process.env.ONLY.includes('e')) {
+  const BIG = 'Big-Stop-Test.gba'
+  const bigOnCard = () => onCard().filter((x) => x.includes('Big-Stop'))
+  await gamesTab()
+  await dropOn([join(FIX, 'big', BIG)])
+  await page.getByRole('button', { name: /^Add \d+ games?$/ }).click()
+  const stop = page.getByRole('button', { name: /^Stop/ })
+  const sawCopying = await waitText('Copying', 20000)
+  step('e: the progress says Copying during the copy', sawCopying ? null : 'the progress line does not say Copying')
+  const sawStop = await stop.waitFor({ timeout: 5000 }).then(() => true).catch(() => false)
+  step('e: a Stop button shows during the copy', sawStop ? null : 'no Stop button while copying')
+  if (sawStop) await stop.click().catch((e) => console.log('stop click: ' + e.message.split('\n')[0]))
+  await page.waitForTimeout(3000)
+  const t = await body()
+  const wordsOk = /stopp|stopped|Stopped|did not finish|not finished|Nothing|nothing/i.test(t)
+  step('e: the words say the copy stopped', wordsOk ? null : 'no plain words that the copy stopped')
+  const partial = bigOnCard().filter((x) => { const full = join(gamesDir(), x); try { return statSync(full).size !== 1536 * 1024 * 1024 } catch { return false } })
+  step('e: no half file on the card', bigOnCard().length && partial.length ? 'half file: ' + partial.join(', ') : null)
+  console.log('--- e after stop: card has ' + JSON.stringify(bigOnCard()) + ' ---')
+  await page.screenshot({ path: join(WORK, 'e-stopped.png') })
+  // Add again: the same file, now to the end.
+  // A stopped copy leaves its plan behind: the files are dropped again, as a person would.
+  await gamesTab()
+  await dropOn([join(FIX, 'big', BIG)])
+  await page.getByRole('button', { name: /^Add \d+ games?$/ }).click()
+  const done = await waitCard(['gba/' + BIG], 240000)
+  step('e: Add again copies the file', done ? null : 'the file is not on the card after Add again')
+  const size = done ? statSync(join(gamesDir(), 'gba', BIG)).size : 0
+  step('e: the copy is the whole file', size === 1536 * 1024 * 1024 ? null : 'size ' + size)
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click(); await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Undo' }).first().click().catch(() => {})
+  await waitText('Taken back', 20000)
+  step('e: Undo takes the big file back', bigOnCard().length ? 'still there' : null)
+  await gamesTab()
+}
+
 // Closing can hang on this machine: give it 15 seconds, then stop the app's process.
 await Promise.race([app.close(), new Promise((r) => setTimeout(r, 15000))])
 try { app.process().kill('SIGKILL') } catch {}
