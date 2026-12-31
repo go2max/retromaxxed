@@ -1,6 +1,8 @@
 // Presses "Add games" through the window, as a person does, on the sample card: a drop on the Games page, "Choose files", Undo.
 // Prints one line per case: "pass" or what is wrong. Exits 1 on any fault.
-// Run from the repo root after `npx electron-vite build`:  xvfb-run -a node scripts/walk/add-games.mjs <fixtures dir>
+// Run from the repo root after `npx electron-vite build`, one fresh app and sample card per case:
+//   for c in a b c d e f g; do ONLY=$c xvfb-run -a node scripts/walk/add-games.mjs <fixtures dir>; done
+// (A case leaves what it copies on the card, so the cases do not share one sample card.)
 // Fixtures are made-up files, made by scripts/walk/make-add-fixtures.sh. Only the file dialog is faked (in the main
 // process). A folder drop hands the drop handler the folder's path. Each run gets its own settings folder.
 import { _electron as electron } from 'playwright-core'
