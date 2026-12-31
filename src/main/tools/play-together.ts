@@ -8,6 +8,9 @@ import { checkDrive } from '../../core/safety'
 import { testCardDrives } from '../test-card'
 import { readinessChecks, readinessSummary } from '../../core/play-together'
 import { listGamesOnCard, choiceRefusal, readSide, type GameChoice } from '../../core/play-together-card'
+import { readHandheldSide } from '../../core/play-together-remote'
+import type { SideReading } from '../../core/play-together'
+import { defaultEnv, pairedHandheld } from './handheld-wifi-saves'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 
@@ -53,14 +56,28 @@ const games: ToolAction = async (context) => {
   }
 }
 
+/** The second side: another card, or the paired handheld at an address (typed, or the one the card reported). */
+async function secondSide(context: ToolContext, args: unknown, choice: GameChoice): Promise<{ ok: true; side: SideReading } | { ok: false; message: string }> {
+  const a = typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {}
+  if (a.source === 'handheld') {
+    const address = typeof a.address === 'string' ? a.address : ''
+    const paired = await pairedHandheld(context, defaultEnv(), address)
+    if (!paired.ok) return { ok: false, message: paired.message }
+    const remote = await readHandheldSide(paired.link, choice, context.signal)
+    return remote.ok ? { ok: true, side: remote.side } : { ok: false, message: remote.message }
+  }
+  const other = await otherCard(context, args)
+  if (!other.ok) return { ok: false, message: other.message }
+  return { ok: true, side: await readSide(other.drive, choice, context.signal) }
+}
+
 const readiness: ToolAction = async (context, args) => {
   const choice = choiceOf(args)
   if (typeof choice === 'string') return { status: 'refused', message: choice }
-  const other = await otherCard(context, args)
-  if (!other.ok) return { status: 'refused', message: other.message }
+  const second = await secondSide(context, args, choice)
+  if (!second.ok) return { status: 'refused', message: second.message }
   const host = await readSide(context.drive, choice, context.signal)
-  const guest = await readSide(other.drive, choice, context.signal)
-  const checks = readinessChecks(host, guest)
+  const checks = readinessChecks(host, second.side)
   return { status: 'ok', checks, summary: readinessSummary(checks) }
 }
 

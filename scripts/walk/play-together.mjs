@@ -68,13 +68,14 @@ try {
   const looked = page.getByRole('button', { name: 'Look for the other card' })
   // Wrong way first: no second card chosen yet, so the check is off.
   await looked.click()
-  const pick = page.getByLabel('Second card', { exact: true })
+  const pick = page.getByLabel('Second side', { exact: true })
   await pick.waitFor()
   const check = page.getByRole('button', { name: 'Check the two cards' })
   if (await check.isEnabled()) fault('check is off until both are chosen', 'the button is on before a game and card are chosen')
   else pass('check is off until both are chosen')
 
   const otherValue = (await pick.locator('option').evaluateAll((opts) => opts.map((o) => [o.value, o.textContent]))).find(([, t]) => /card 2 · |\(2\)/i.test(t))
+  if (!(await pick.locator('option').allTextContents()).some((t) => /over Wi-Fi/.test(t))) fault('a handheld option is offered', 'no handheld option in the second-side list')
   if (!otherValue) fault('the second card is listed', 'card 2 is not in the list')
   else {
     await pick.selectOption(otherValue[0])
@@ -111,6 +112,14 @@ try {
   else pass('both routes show, with the dArkOS menu words')
   if (!steps.includes('No games have been reported yet')) fault('empty games list says so', 'the list does not say it is empty')
   else pass('the games list says no game has been reported yet')
+  // A handheld that is not paired (no SSH pairing in this fresh settings folder): one plain line, and a Try again button.
+  await pick.selectOption({ label: 'A handheld, over Wi-Fi' })
+  await page.getByLabel('Choose the game', { exact: true }).selectOption({ label: 'gba · Mario.gba' }).catch(() => {})
+  await check.click()
+  await page.getByRole('button', { name: 'Try again' }).waitFor()
+  const handheldLine = (await page.getByRole("status").filter({ hasText: /handheld/ }).first().innerText()).trim()
+  if (handheldLine.length > 0 && handheldLine.length < 200) pass(`a handheld that is not paired gives one plain line, with Try again: "${handheldLine.slice(0, 60)}"`)
+  else fault('the handheld line is plain', 'the line is empty or too long')
   // Pictures for a person to look at: light at 1080 px, dark at 640 px. Kept in this run's folder.
   await page.screenshot({ path: join(RUN, 'party-1080-light.png') })
   await page.emulateMedia({ colorScheme: 'dark' })

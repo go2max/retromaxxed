@@ -55,6 +55,10 @@ Sources: https://docs.libretro.com/guides/netplay-faq/ and https://docs.libretro
 | Host address | Fixed 192.168.1.1 on the AP | Any reachable IP | Hotspot route only |
 | Router route | Not found | Yes (port 55435) | Listed as not tried |
 
+## What the app compares
+
+The handheld writes `rk3326-studio/state/emulators.txt` (RetroArch and the netplay cores, with size and SHA-256). The core list is a choice made in the app, not taken from dArkOS: dArkOS's `netplay.sh` takes the core from the frontend. Check it on a handheld.
+
 ## What is still unknown
 
 - Whether a dArkOS handheld reports its RetroArch version to a file we can read. Not found.

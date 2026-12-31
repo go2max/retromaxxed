@@ -27,6 +27,9 @@ interface Readiness {
   summary: { ready: boolean; line: string }
 }
 
+/** The choice in the second-side list for a handheld reached over Wi-Fi. Not a card id, so it never collides with one. */
+const HANDHELD = '__handheld__'
+
 const ANSWER_WORD: Record<Answer, string> = { yes: 'Yes', no: 'No', 'cant-tell': "Can't tell" }
 /** The reported games are read once, from the bundled list. An empty list is the honest start. */
 const REPORTED = parseReportedGames(gamesJson)
@@ -116,6 +119,8 @@ function ReportedBlock({ games, leftOut }: { games: ReportedGame[]; leftOut: num
 function PartyScreen({ run }: ToolScreenProps) {
   const [cards, setCards] = useState<CardChoice[] | null>(null)
   const [other, setOther] = useState('')
+  const [address, setAddress] = useState('')
+  const [lastWasHandheld, setLastWasHandheld] = useState(false)
   const [list, setList] = useState<GameList | null>(null)
   const [game, setGame] = useState('')
   const [result, setResult] = useState<Readiness | null>(null)
@@ -147,7 +152,10 @@ function PartyScreen({ run }: ToolScreenProps) {
 
   async function check() {
     const chosen = fromKey(game)
-    const r = await call('readiness', { otherId: other, system: chosen.system, file: chosen.file })
+    const handheld = other === HANDHELD
+    setLastWasHandheld(handheld)
+    const source = handheld ? { source: 'handheld', address: address.trim() } : { source: 'card', otherId: other }
+    const r = await call('readiness', { ...source, system: chosen.system, file: chosen.file })
     if (!r.ok) return setMessage('The check did not finish. Nothing was changed.')
     const value = r.value as Readiness
     if (value.status === 'refused') return setMessage(value.message ?? 'Pick a card and a game first.')
@@ -163,26 +171,33 @@ function PartyScreen({ run }: ToolScreenProps) {
         </p>
       </section>
 
-      <section className="party-block" aria-label="Pick the second card">
-        <h3>1. Choose the second card</h3>
-        <p className="muted small">Both cards must be in this computer. This card is the first one.</p>
+      <section className="party-block" aria-label="Pick the second side">
+        <h3>1. Choose the second side</h3>
+        <p className="muted small">This card is the first side. The second side is another card, or a handheld over Wi-Fi.</p>
         {cards === null ? (
           <button type="button" className="outline" disabled={busy} onClick={() => void loadCards()}>
             Look for the other card
           </button>
-        ) : cards.length === 0 ? (
-          <p className="muted">No other card is in the computer. Put the second card in a reader, then look again.</p>
         ) : (
           <>
-            <label htmlFor="party-other">Second card</label>
+            <label htmlFor="party-other">Second side</label>
             <select id="party-other" value={other} onChange={(e) => setOther(e.target.value)}>
-              <option value="">Choose a card</option>
+              <option value="">Choose one</option>
               {cards.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
                 </option>
               ))}
+              <option value={HANDHELD}>A handheld, over Wi-Fi</option>
             </select>
+            {cards.length === 0 && <p className="muted small">No other card is in the computer. Put a second card in a reader, or choose a handheld.</p>}
+            {other === HANDHELD && (
+              <>
+                <label htmlFor="party-address">Handheld address (optional)</label>
+                <input id="party-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="For example 192.168.1.20" />
+                <p className="muted small">Leave it empty to use the address the handheld wrote on this card. The handheld must be paired with this computer first.</p>
+              </>
+            )}
           </>
         )}
       </section>
@@ -219,6 +234,11 @@ function PartyScreen({ run }: ToolScreenProps) {
           <p role="status" className="callout">
             {message}
           </p>
+        )}
+        {message && lastWasHandheld && (
+          <button type="button" className="outline" disabled={busy} onClick={() => void check()}>
+            Try again
+          </button>
         )}
         {result && result.status === 'ok' && (
           <div className="party-result">
