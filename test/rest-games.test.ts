@@ -1,3 +1,5 @@
+import { addBlock, removeBlocks } from '../src/core/resting'
+import { scanGameList } from '../src/core/gamelist-edit'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile, lstat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -512,3 +514,22 @@ describe('let games rest: the rule for suggestions', () => {
   })
 })
 
+
+describe('let games rest: the game list file keeps no blank line where an entry was', () => {
+  it('taking an entry out leaves the other lines as they were, with no line of spaces left behind', () => {
+    const list = '<gameList>\n  <game>\n    <path>./A.zip</path>\n  </game>\n  <game>\n    <path>./B.zip</path>\n  </game>\n</gameList>\n'
+    const [a] = scanGameList(list).filter((e) => e.path === 'A.zip')
+    const out = removeBlocks(list, [a!])
+    expect(out).toBe('<gameList>\n  <game>\n    <path>./B.zip</path>\n  </game>\n</gameList>\n')
+    expect(out.split('\n').some((line) => line.trim() === '' && line !== '')).toBe(false)
+  })
+
+  it('taking out the last entry and putting it back leaves no blank line in the file', () => {
+    const list = '<gameList>\n  <game>\n    <path>./A.zip</path>\n  </game>\n</gameList>\n'
+    const [a] = scanGameList(list).filter((e) => e.path === 'A.zip')
+    const out = removeBlocks(list, [a!])
+    const block = list.slice(a!.start, a!.end)
+    const back = addBlock(out, block)!
+    expect(back.split('\n').filter((line) => line.trim() === '' && line !== '')).toEqual([])
+  })
+})

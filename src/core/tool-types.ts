@@ -16,8 +16,11 @@ export interface ToolContext {
    * change the card at the same time. Throws ToolBusyError when something else is running.
    */
   change<T>(task: () => Promise<T>): Promise<T>
-  /** Adds an entry to the repair ledger. Call it after every change to the card. Never throws. */
-  record(entry: Omit<LedgerEntry, 'when' | 'appVersion'>): Promise<void>
+  /**
+   * Adds an entry to the repair ledger. Call it after every change to the card. Never throws.
+   * `onCard: false` keeps the entry on this computer only, for an action that does not change the card.
+   */
+  record(entry: Omit<LedgerEntry, 'when' | 'appVersion'>, options?: { onCard?: boolean }): Promise<void>
   /** Lets the person choose where to save. Null when they cancel. The window never gets the path. */
   askSave(suggestedName: string, extensions: string[]): Promise<string | null>
   askOpen(extensions: string[], options?: { many?: boolean; folder?: boolean }): Promise<string[]>

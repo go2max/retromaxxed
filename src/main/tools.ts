@@ -178,10 +178,10 @@ export function registerTools(host: ToolHost): void {
           afterChange: () => flushWrittenLog(drive, `${app.getPath('userData')}/written-logs`)
         })
       },
-      async record(entry) {
+      async record(entry, options) {
         // Card paths are written with spaced slashes, so the ledger keeps them (see card-name.ts).
         const items = entry.items ? cardItems(entry.items) : entry.items
-        await addToLedger(drive, vault, { ...entry, items, when: new Date(), appVersion: app.getVersion() })
+        await addToLedger(drive, vault, { ...entry, items, when: new Date(), appVersion: app.getVersion() }, options)
       },
       async askSave(suggestedName, extensions) {
         const options = { defaultPath: suggestedName, filters: [{ name: 'Files', extensions }] }
