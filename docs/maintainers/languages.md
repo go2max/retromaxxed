@@ -50,8 +50,7 @@ To do (still English): Start page (partly); Backups on this computer; Overview.
 
 ## Still English
 
-- **Start page** (the intro, Set up new cards, My cards, the sample card). Not moved yet. It is one screen, so it moves
-  as one piece, in a later change.
+- **Start page** (partly moved). Moved: the plug-in intro, Try a sample card, New cards for my handheld, Put another system on a card and its explanations, My cards (heading and empty state). Still English as whole blocks: the Windows and Mac hint (it names system buttons and says the card would be erased), the games-card entry (its sentence holds a help word in the middle, `setup/GamesCardEntry.tsx`), and the steps saved half way (`setup/ResumeSteps.tsx`, it talks about forgotten steps). The "Remember this card" button is still English on the My cards page, so its translated hint names it in translation only until that page moves.
 - **Everything else in the window**: the card pages (Games, Saves, Handheld, Backup, History, Logs, Tools, Hardware,
   the move and format flows, Help), the card lines in the sidebar, the page for backups on this computer.
 - **Core and main messages**, the handheld scripts, the help pages.
