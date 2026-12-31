@@ -17,8 +17,8 @@ session); the releases page and its API answered 403 (session policy), so the re
 2. **The installer changes the system's package sources.** `Install-Fire4ArkOS.sh` runs as root (lines 1-20 self-elevate) and
    rewrites `/etc/apt/sources.list` to old-releases.ubuntu.com (lines 214-219). It runs `apt-get install` for a long list
    (lines 233-234), holds packages with `apt-mark hold` (line 238), and writes `/usr/local/bin` links (lines 321-322).
-3. **The browser is a prebuilt binary** (`bin/browser.arm64`) with no build recipe we checked against it here. The
-   installer rebuilds it with `make native` if the binary is not used (the README's `--rebuild` path).
+3. **The browser is a prebuilt binary** (`bin/browser.arm64` in the zip). The installer uses it when present and compiles
+   with `make native` otherwise, or with `--rebuild`. We did not check that the binary matches that source.
 4. **Not tried on a handheld** by this project.
 
 ## What would change that
