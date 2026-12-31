@@ -54,7 +54,8 @@ jobs:
       # The Mac copy's own update on this Mac: two tiny signed bundles, a local source, no network. Downloads, checks,
       # swaps in, starts the new copy and removes the hidden old one.
       - name: Mac copy's own update
-        run: node scripts/check-mac-update.mjs
+        # By hand also with the newest published release, over the network.
+        run: node scripts/check-mac-update.mjs ${{ github.event_name == 'workflow_dispatch' && '--real' || '' }}
       # Measurement only, for the owner: how long the first and second games-list read take on this Mac, split into
       # walking folders, opening files and the rest. Never fails the run.
       - name: Time the games list (measurement only)

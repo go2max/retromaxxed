@@ -24,12 +24,16 @@ if (process.platform !== 'darwin') {
 
 const work = await mkdtemp(`${tmpdir()}/rk3326-mac-update-`)
 const results = []
+let corePath = null
+let entryPath = null
 const pass = (name) => results.push({ name, ok: true })
 const fail = (name, why) => results.push({ name, ok: false, why })
 
 try {
   // 1. Bundle the core rules with Vite (the project's own bundler), so this script can import them.
   const { build } = await import(`${root}node_modules/vite/dist/node/index.js`)
+  entryPath = `${root}node_modules/.check-mac-update-entry.ts`
+  writeFileSync(entryPath, "export * from '../src/core/mac-update'\nexport { httpsTransport } from '../src/core/system-download'\n")
   const built = await build({
     configFile: false,
     logLevel: 'silent',
@@ -38,12 +42,13 @@ try {
       write: false,
       target: 'node22',
       minify: false,
-      ssr: `${root}src/core/mac-update.ts`,
+      ssr: entryPath,
       rollupOptions: { output: { format: 'es', entryFileNames: 'core.mjs' } }
     }
   })
   const chunk = (Array.isArray(built) ? built : [built])[0].output.find((o) => o.fileName === 'core.mjs')
-  const corePath = `${work}/core.mjs`
+  // Inside the project, so that its packages are found from there. Removed again at the end.
+  corePath = `${root}node_modules/.check-mac-update-core.mjs`
   writeFileSync(corePath, chunk.code)
   const core = await import(corePath)
 
@@ -122,7 +127,8 @@ try {
   }
   const newZipX64 = zipOf(newSrc, 'RetroMaxxed-1.0.1-mac-x64.zip')
   const newZipArm = zipOf(newSrc, 'RetroMaxxed-1.0.1-mac-arm64.zip')
-  const badZip = zipOf(badSrc, 'RetroMaxxed-1.0.1-mac-arm64.zip')
+  // Another file name: under the good one's name it would replace it.
+  const badZip = zipOf(badSrc, 'other-app.zip')
   const digest = (path) => createHash('sha512').update(readFileSync(path)).digest('base64')
   const entry = (zip) => `  - url: ${zip.slice(zip.lastIndexOf('/') + 1)}\n    sha512: ${digest(zip)}\n    size: ${statSync(zip).size}\n`
   const manifestText = `version: 1.0.1
@@ -224,11 +230,46 @@ releaseDate: '2026-12-31T00:00:00.000Z'
     if (removed && !existsSync(previous)) pass('e) the hidden 1.0.0 copy is removed after the 1.0.1 start')
     else fail('e) hidden copy removed', JSON.stringify({ removed, still: existsSync(previous) }))
   }
+
+  // f) The real thing, only with --real: the newest published release from GitHub, over the app's own transport. Shows
+  //    what made-up apps can't: that our real package passes the strict signature check and starts after the swap.
+  if (process.argv.includes('--real')) {
+    const { httpsTransport } = core
+    const real = await core.fetchManifestFrom(manifestUrl, httpsTransport(), new AbortController().signal)
+    const version = real.version.split('.').map(Number)
+    const file = core.pickMacZip(real, version, hardware)
+    const oldReal = `${work}/Real/RetroMaxxed.app`
+    makeApp(oldReal, core.MAC_BUNDLE_ID, '0.0.1')
+    const got = await core.stageUpdateZip({
+      bundle: oldReal,
+      version,
+      file,
+      url: `https://github.com/go2max/retromaxxed/releases/download/v${real.version}/${file.name}`,
+      transport: httpsTransport(),
+      tools,
+      stamp: 'realrelease'
+    })
+    if (!got.ok) fail(`f) ${file.name} from GitHub downloaded and checked`, JSON.stringify(got))
+    else {
+      const marks = execFileSync('/usr/bin/xattr', ['-r', got.app], { encoding: 'utf8' })
+      const swapped = core.swapBundles(oldReal, got.app, `${work}/Real/${core.previousName('RetroMaxxed.app')}`)
+      let start = 'not started'
+      try {
+        execFileSync(`${oldReal}/Contents/MacOS/RetroMaxxed`, [], { env: { ...process.env, RK3326_SELF_CHECK: '1' }, timeout: 90_000, stdio: 'ignore' })
+        start = 'ok'
+      } catch (error) {
+        start = `exit ${error.status ?? error.signal}`
+      }
+      if (swapped.ok && start === 'ok' && codesignOk(oldReal)) pass(`f) the real ${file.name}: downloaded, checked, swapped in, its own checks pass. Quarantine marks: ${marks.includes('com.apple.quarantine') ? 'yes' : 'none'}`)
+      else fail('f) the real release after the swap', JSON.stringify({ swapped, start, signed: codesignOk(oldReal) }))
+    }
+  }
 } catch (error) {
   fail('unexpected error', error instanceof Error ? error.message : String(error))
 } finally {
   // Only the temporary folder this script made is removed.
   await rm(work, { recursive: true, force: true })
+  for (const made of [corePath, entryPath]) if (made) await rm(made, { force: true })
 }
 
 for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.ok ? '' : `: ${r.why}`}`)
