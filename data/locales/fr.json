@@ -116,5 +116,18 @@
   "page.pageName": "les noms des sections",
   "settings.pageName": "Réglages",
   "language.progressDone": "Traduit jusqu’ici : {done}.",
-  "language.progressLeft": "Les autres pages sont en anglais."
+  "language.progressLeft": "Les autres pages sont en anglais.",
+  "start.intro.title": "Branchez la {card} de votre console",
+  "start.intro.card": "carte SD",
+  "start.intro.text": "Éteignez la console, retirez la carte et mettez-la dans votre ordinateur ou dans un lecteur de cartes. Elle s'ouvrira ici toute seule.",
+  "start.sample.question": "Pas de carte à portée de main ?",
+  "start.sample.button": "Essayer avec une carte d'exemple",
+  "start.new.title": "Nouvelles cartes pour ma console",
+  "start.new.text": "Créez une carte système et une carte de jeux à partir de votre ancienne carte, étape par étape.",
+  "start.new.setUp": "Préparer mes nouvelles cartes",
+  "start.new.practice": "Essayer d'abord avec des cartes d'entraînement",
+  "start.older.title": "Mettre un autre système sur une carte",
+  "start.older.text": "Utilisez un système différent de celui de votre console actuelle. Il a ses propres étapes et son propre dossier de sauvegarde.",
+  "start.older.button": "Mettre un autre système sur une carte",
+  "start.older.hide": "Masquer cette méthode"
 }

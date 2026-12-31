@@ -116,5 +116,18 @@
   "page.pageName": "os nomes das seções",
   "settings.pageName": "Configurações",
   "language.progressDone": "Traduzido até agora: {done}.",
-  "language.progressLeft": "As outras páginas estão em inglês."
+  "language.progressLeft": "As outras páginas estão em inglês.",
+  "start.intro.title": "Conecte o {card} do seu console portátil",
+  "start.intro.card": "cartão SD",
+  "start.intro.text": "Desligue o console, tire o cartão e coloque-o no computador ou em um leitor de cartões. Ele será aberto aqui sozinho.",
+  "start.sample.question": "Não tem nenhum cartão por perto?",
+  "start.sample.button": "Experimentar com um cartão de exemplo",
+  "start.new.title": "Novos cartões para o meu console",
+  "start.new.text": "Crie um cartão do sistema e um cartão de jogos a partir do seu cartão antigo, um passo de cada vez.",
+  "start.new.setUp": "Preparar meus novos cartões",
+  "start.new.practice": "Experimentar primeiro com cartões de treino",
+  "start.older.title": "Colocar outro sistema em um cartão",
+  "start.older.text": "Use um sistema diferente do que está no console agora. Ele tem seus próprios passos e seu próprio lugar de cópia de segurança.",
+  "start.older.button": "Colocar outro sistema em um cartão",
+  "start.older.hide": "Ocultar este caminho"
 }

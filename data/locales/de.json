@@ -116,5 +116,18 @@
   "page.pageName": "die Bereichsnamen",
   "settings.pageName": "Einstellungen",
   "language.progressDone": "Bisher übersetzt: {done}.",
-  "language.progressLeft": "Die übrigen Seiten sind auf Englisch."
+  "language.progressLeft": "Die übrigen Seiten sind auf Englisch.",
+  "start.intro.title": "Stecke die {card} deiner Konsole ein",
+  "start.intro.card": "SD-Karte",
+  "start.intro.text": "Schalte die Konsole aus, nimm die Karte heraus und steck sie in deinen Computer oder in ein Kartenlesegerät. Sie öffnet sich hier von selbst.",
+  "start.sample.question": "Keine Karte zur Hand?",
+  "start.sample.button": "Eine Beispielkarte ausprobieren",
+  "start.new.title": "Neue Karten für meine Konsole",
+  "start.new.text": "Erstelle Schritt für Schritt aus deiner alten Karte eine Systemkarte und eine Spielekarte.",
+  "start.new.setUp": "Meine neuen Karten einrichten",
+  "start.new.practice": "Zuerst mit Übungskarten ausprobieren",
+  "start.older.title": "Ein anderes System auf eine Karte bringen",
+  "start.older.text": "Nutze ein anderes System statt des Systems, das jetzt auf deiner Konsole ist. Es hat eigene Schritte und einen eigenen Sicherungsort.",
+  "start.older.button": "Ein anderes System auf eine Karte bringen",
+  "start.older.hide": "Diesen Weg ausblenden"
 }

@@ -12,19 +12,19 @@ import { MoveFlow } from './move/MoveFlow'
 import { FormatCardScreen, NO_SYSTEM_CARD } from './format/FormatCardScreen'
 import { SettingsPage, SettingsSignal, type SettingsFocus } from './Settings'
 import { isSettingsPage, settingsPartOf, type SettingsPartId } from '../../core/settings-parts'
-import { cardLabels, UNREADABLE_NOTE, type KnownCard } from './card-notes'
+import { cardLabels, type KnownCard } from './card-notes'
 import { suggestName } from '../../core/card-label'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
 import { KeptBackups } from './KeptBackups'
 import { useHelpLevel } from './help-level/useHelpLevel'
 import { HelpLevelAsk } from './help-level/HelpLevelAsk'
-import { SetUp, type SetUpCard } from './setup/SetUp'
+import { Welcome } from './Welcome'
+import type { SetUpCard } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 import { HelpTab } from './help/HelpTab'
 import { OPEN_HELP, OPEN_PAGE, openHelp, openPage } from './help/help-events'
-import { HelpWord, ProblemHelp } from './help/HelpWord'
-import { WifiCopies } from './tools/wifi-copies/tool'
+import { ProblemHelp } from './help/HelpWord'
 import { useLanguage } from './i18n'
 
 const POLL_MS = 4000
@@ -655,63 +655,6 @@ export function App() {
         {settingsOpen && <SettingsPage focus={settingsFocus} onExit={goStart} />}
       </main>
     </div>
-  )
-}
-
-function Welcome({
-  onSample,
-  onFormat,
-  setUp,
-  guided,
-  presetCardId,
-  onGuided
-}: {
-  onSample: () => void
-  onFormat: () => void
-  setUp: { cards: SetUpCard[]; onPick: (id: string) => void }
-  guided: boolean
-  presetCardId?: string
-  onGuided: (on: boolean) => void
-}) {
-  // While the guided new-cards page is open, it has the whole area: the intro and the other choices are hidden (not
-  // unmounted, so the set-up keeps its place). The state lives in App, which also hides "My cards" then.
-  const focused = guided
-  return (
-    <section className="welcome">
-      <div className="welcome-intro" hidden={focused}>
-        <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
-        <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
-        {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
-        <p className="callout">{UNREADABLE_NOTE}</p>
-        <p>No card nearby?</p>
-        <button className="outline" onClick={onSample}>
-          Try a sample card
-        </button>
-        {/* Copies made over Wi-Fi need no card: the list and Save a copy work from here. */}
-        <WifiCopies hideWhenEmpty run={(action, args) => window.studio.runTool('', 'wifi-copies', action, args)} />
-      </div>
-      {/* Not rendered (not just hidden) while the guided steps are open: the class on it would show it anyway. */}
-      <SetUp
-        {...setUp}
-        presetCardId={presetCardId}
-        onFocus={onGuided}
-        extra={
-          focused ? null : (
-            <section className="set-up" aria-labelledby="new-games-card">
-              <h2 id="new-games-card">Only a new card for games</h2>
-              <p className="muted">
-                Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
-              </p>
-              <p>
-                <button className="outline" onClick={onFormat}>
-                  Make a games card
-                </button>
-              </p>
-            </section>
-          )
-        }
-      />
-    </section>
   )
 }
 

@@ -123,5 +123,18 @@
   "page.pageName": "the section names",
   "settings.pageName": "Settings",
   "language.progressDone": "Translated so far: {done}.",
-  "language.progressLeft": "The other pages are in English."
+  "language.progressLeft": "The other pages are in English.",
+  "start.intro.title": "Plug in your handheld's {card}",
+  "start.intro.card": "SD card",
+  "start.intro.text": "Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.",
+  "start.sample.question": "No card nearby?",
+  "start.sample.button": "Try a sample card",
+  "start.new.title": "New cards for my handheld",
+  "start.new.text": "Make a system card and a games card from your old card, one step at a time.",
+  "start.new.setUp": "Set up my new cards",
+  "start.new.practice": "Try it with practice cards first",
+  "start.older.title": "Put another system on a card",
+  "start.older.text": "Use a different system instead of the one on your handheld now. It has its own steps and its own backup place.",
+  "start.older.button": "Put another system on a card",
+  "start.older.hide": "Hide this way"
 }
