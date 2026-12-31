@@ -99,7 +99,7 @@ describe('the Settings page', () => {
     for (const name of ['HelpLevelControl', 'ThemeChoiceControl', 'SafeFilesSettings part', 'AppUpdateLine', 'SettingsPlaceNote']) {
       expect(settings).toContain(name.replace(' part', ''))
     }
-    expect(settings).toContain('Always asks before changing a card.')
+    expect(settings).toContain("t('about.safe')")
     expect(settings).toContain('window.studio.openProject()')
   })
 
@@ -170,16 +170,16 @@ describe('the sidebar layout', () => {
   it('the sidebar has Start, Cards, No card needed and one quiet row, in that order', () => {
     const app = read(join(SRC, 'App.tsx'))
     const at = (text: string) => app.indexOf(text)
-    expect(at('aria-label="Start"')).toBeGreaterThan(0)
-    expect(at('aria-label="Cards"')).toBeGreaterThan(at('aria-label="Start"'))
-    expect(at('aria-label="No card needed"')).toBeGreaterThan(at('aria-label="Cards"'))
-    expect(at('className="side-foot"')).toBeGreaterThan(at('aria-label="No card needed"'))
+    expect(at("aria-label={t('nav.start')}")).toBeGreaterThan(0)
+    expect(at("aria-label={t('nav.cards')}")).toBeGreaterThan(at("aria-label={t('nav.start')}"))
+    expect(at("aria-label={t('nav.noCard')}")).toBeGreaterThan(at("aria-label={t('nav.cards')}"))
+    expect(at('className="side-foot"')).toBeGreaterThan(at("aria-label={t('nav.noCard')}"))
   })
 
   it('No card needed lists only the places that exist without a card', () => {
     const app = read(join(SRC, 'App.tsx'))
-    const block = app.slice(app.indexOf('aria-label="No card needed"'), app.indexOf('className="side-foot"'))
-    expect([...block.matchAll(/\n\s+([A-Za-z ]+)\n\s+<\/button>/g)].map((m) => m[1]!.trim())).toEqual(['Set up new cards', 'My cards', 'Backups on this computer'])
+    const block = app.slice(app.indexOf("aria-label={t('nav.noCard')}"), app.indexOf('className="side-foot"'))
+    expect([...block.matchAll(/\{t\('(nav\.[A-Za-z]+)'\)\}\n\s+<\/button>/g)].map((m) => m[1]!)).toEqual(['nav.setUp', 'nav.myCards', 'nav.kept'])
     expect(app).toContain('<KeptBackups onExit=')
     expect(read(join(SRC, 'App.tsx'))).toContain("goPlace('#my-cards-title')")
     expect(read(join(SRC, 'setup', 'SetUp.tsx'))).toContain('id="new-cards-entry"')
@@ -196,7 +196,7 @@ describe('the open card while Settings, Help or Start is open', () => {
 
   it('its sections stay listed, and a section click shows the card again', () => {
     const app = read(join(SRC, 'App.tsx'))
-    expect(app).toContain('Sample card\n                </button>')
+    expect(app).toContain("{t('nav.sample')}\n                </button>")
     expect(app).toContain("aria-current={!sideQuiet && report?.isSample ? 'true' : undefined} onClick={backToCard}")
     expect(app).toContain('const backTo')
     expect(app).toContain('if (report) setBackTo(report)')
@@ -211,8 +211,8 @@ describe('the open card while Settings, Help or Start is open', () => {
 
 describe('one heading per Settings part', () => {
   it('the controls keep their names, but their captions are read only', () => {
-    expect(read(join(SRC, 'help-level', 'HelpLevelControl.tsx'))).toContain('className="sr-only">How much it does')
-    expect(read(join(SRC, 'ThemeChoice.tsx'))).toContain('className="sr-only">Colours')
+    expect(read(join(SRC, 'help-level', 'HelpLevelControl.tsx'))).toContain("className=\"sr-only\">{t('settings.howMuchLabel')}")
+    expect(read(join(SRC, 'ThemeChoice.tsx'))).toContain("className=\"sr-only\">{t('settings.colours')}")
     expect(read(join(SRC, 'ThemeChoice.tsx'))).toContain('aria-labelledby={labelId}')
   })
 })

@@ -3,6 +3,7 @@ import { formatSize } from '../format'
 import { cardMatches, sortCards } from '../../../core/card-find'
 import { labelsFor } from '../../../core/card-label'
 import { countWords } from '../../../core/job-time'
+import { useLanguage } from '../i18n'
 import './my-cards.css'
 
 /* The window never imports the core. These shapes match src/core/my-cards.ts and src/main/tools/my-cards.ts. */
@@ -80,6 +81,7 @@ export function MyCards({
   /** A plain suggested name for a card, from its content. Shown as the starting text, never applied by itself. */
   suggest?: (driveId: string) => string
 }) {
+  const { t } = useLanguage()
   const [cards, setCards] = useState<Card[] | null>(null)
   const [clashes, setClashes] = useState<Clash[]>([])
   const [setAside, setSetAside] = useState(0)
@@ -206,8 +208,10 @@ export function MyCards({
 
   return (
     <section className="my-cards" aria-labelledby="my-cards-title">
-      <h2 id="my-cards-title">My cards</h2>
-      <p className="muted">Cards you remember are kept on this computer only. Nothing is sent anywhere.</p>
+      {/* moved:start */}
+      <h2 id="my-cards-title">{t('start.cards.title')}</h2>
+      <p className="muted">{t('start.cards.text')}</p>
+      {/* moved:end */}
 
       {message && (
         <p className="callout my-cards-note" role="status">
@@ -315,7 +319,7 @@ export function MyCards({
       {cards === null ? (
         <p className="muted">Loading…</p>
       ) : cards.length === 0 ? (
-        <p className="muted">No cards remembered yet. Plug one in, then press “Remember this card”.</p>
+        /* moved:start */ <p className="muted">{t('start.cards.empty')}</p> /* moved:end */
       ) : (
         <>
         <div className="my-cards-find">

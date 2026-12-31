@@ -21,7 +21,8 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm test && npm run build",
     "screenshots": "npm run build && node scripts/screenshots.mjs",
-    "guide": "node scripts/build-guide.mjs"
+    "guide": "node scripts/build-guide.mjs",
+    "check:locales": "node scripts/check-locales.mjs"
   },
   "dependencies": {
     "7zip-bin": "5.2.0",

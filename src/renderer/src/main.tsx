@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { LanguageProvider } from './i18n'
 import { reportWindowError } from './CrashNotes'
 import { showTheme } from './ThemeChoice'
 import './styles.css'
@@ -17,6 +18,8 @@ window.studio.theme.settleFirstPaint()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <LanguageProvider>
+      <App />
+    </LanguageProvider>
   </StrictMode>
 )

@@ -53,6 +53,9 @@ const ALLOWED_WHOLE_IMAGE: Record<string, string> = {
 }
 
 const NOT_CARD = new Set<string>([
+  // The language of the words is saved in the app's data folder, never on a card (#86).
+  'language:initial',
+  'language:set',
   // Downloads go into the app's own folder on the computer, never onto a card.
   'download:look',
   'download:newer',

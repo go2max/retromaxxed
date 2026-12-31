@@ -70,6 +70,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `Saves.tsx` | (top level) | 2 text, 1 select / 1 checkbox, 1 text, 1 select | 67, 230, 319 / 83, 248, 435 | Typed by the person Typed by the person. The copy to keep (the card's or the one kept here) is a choice of buttons: filled in only when the dates can be trusted, else both are shown and asked. See the save rules below. | Nothing is filled in yet The dates can't be trusted (the handheld's clock), so both copies are shown and the person picks. **Always asked** (replace): no suggestion in either way. |
 | `StartUpRestore.tsx` | (top level) | 1 checkbox | 167 | Typed by the person | Nothing is filled in yet |
 | `ThemeChoice.tsx` | (top level) | 1 radio | 59 | Typed by the person | Nothing is filled in yet |
+| `Settings.tsx` | (top level) | 1 radio group (the language) | in the Language part | Typed by the person: the language is chosen by the person. The computer's language is only offered as a choice ("Use …"), never switched to | Nothing is filled in. The language is never changed by itself |
 | `help-level/FilledIn.tsx` | help-level | 1 text | 17 | Typed by the person | Nothing is filled in yet |
 | `help-level/HelpLevelControl.tsx` | help-level | 1 radio | 18 | Typed by the person | Nothing is filled in yet |
 | `handheld/ConsoleMenu.tsx` | handheld | 2 checkbox, 1 radio | 158, 175, 199 | Typed by the person | Nothing is filled in yet |
