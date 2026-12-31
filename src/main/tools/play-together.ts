@@ -5,9 +5,6 @@
 import { listDrives } from '../../core/drives'
 import { readinessChecks, readinessSummary } from '../../core/play-together'
 import { listGamesOnCard, choiceRefusal, readSide, type GameChoice } from '../../core/play-together-card'
-import { parseReportedGames } from '../../core/play-together-games'
-import { ROUTES } from '../../core/play-together-steps'
-import gamesJson from '../../../data/play-together.json'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 
@@ -55,13 +52,7 @@ const readiness: ToolAction = async (context, args) => {
   const host = await readSide(context.drive, choice, context.signal)
   const guest = await readSide(other.drive, choice, context.signal)
   const checks = readinessChecks(host, guest)
-  return {
-    status: 'ok',
-    checks,
-    summary: readinessSummary(checks),
-    routes: ROUTES,
-    reported: parseReportedGames(gamesJson)
-  }
+  return { status: 'ok', checks, summary: readinessSummary(checks) }
 }
 
 export const tool: MainTool = {
