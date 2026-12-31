@@ -27,7 +27,9 @@ import {
   MacTools,
   stageUpdateZip,
   stagingName,
-  swapBundles
+  swapBundles,
+  leftoverStagings,
+  stagingName
 } from '../src/core/mac-update'
 
 const v = (text: string): Version => {
@@ -387,5 +389,12 @@ describe('the download and check, with a fake source', () => {
 
   it('reports a not-found answer as plain words', async () => {
     expect(await run(source(payload, { status: 404 }))).toEqual({ ok: false, reason: 'http 404' })
+  })
+})
+
+describe('downloads that were never installed', () => {
+  it('only our own folder names count as left over', () => {
+    const mine = stagingName([1, 2, 0], 'abcd1234efgh5678')
+    expect(leftoverStagings([mine, 'RetroMaxxed.app', '.RetroMaxxed.app.previous', '.RetroMaxxed-update-notes', `${mine}.app`, 'Other.app'])).toEqual([mine])
   })
 })

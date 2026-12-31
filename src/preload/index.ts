@@ -442,7 +442,15 @@ const api = {
     macMove: (): Promise<UpdateView> => ipcRenderer.invoke('update:mac-move'),
     macNotNow: (): Promise<UpdateView> => ipcRenderer.invoke('update:mac-not-now'),
     macChip: (): Promise<UpdateView> => ipcRenderer.invoke('update:mac-chip'),
-    macChipRestart: (): Promise<void> => ipcRenderer.invoke('update:mac-chip-restart')
+    macChipRestart: (): Promise<void> => ipcRenderer.invoke('update:mac-chip-restart'),
+    /** The main process says when the state changes. Returns a function that removes this listener. */
+    onChanged: (listener: (next: UpdateView) => void): (() => void) => {
+      const handler = (_event: unknown, next: UpdateView) => listener(next)
+      ipcRenderer.on('update:changed', handler)
+      return () => {
+        ipcRenderer.removeListener('update:changed', handler)
+      }
+    }
   },
   /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */
   settingsPlace: {

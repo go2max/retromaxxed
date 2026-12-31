@@ -158,6 +158,11 @@ export function stagingName(version: Version, stamp: string): string {
   return `.RetroMaxxed-update-${versionText(version)}-${stamp}`
 }
 
+/** The folders of earlier downloads that were never installed, by the exact form of stagingName. Nothing else matches. */
+export function leftoverStagings(names: readonly string[]): string[] {
+  return names.filter((name) => /^\.RetroMaxxed-update-\d+\.\d+\.\d+-[a-z0-9]{10,40}$/.test(name))
+}
+
 export type BundleProblem = 'outside-link' | 'bundle-id' | 'version' | 'unreadable'
 
 /** The one .app in an unpacked folder. Anything else (none, or two) is refused. */

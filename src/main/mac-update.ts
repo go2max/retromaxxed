@@ -16,7 +16,7 @@
 import { app, dialog, ipcMain } from 'electron'
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { access, constants } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { REPO, parseVersion } from '../core/app-update'
@@ -26,6 +26,7 @@ import {
   fetchManifestFrom,
   hardwareArch,
   intelOnAppleChip,
+  leftoverStagings,
   macZipName,
   parentOf,
   pickMacZip,
@@ -262,6 +263,12 @@ export function macStartup(): void {
   const bundle = currentBundle()
   const running = parseVersion(app.getVersion())
   if (!bundle || !running || placeProblem(bundle) !== null) return
+  // A download that was never installed (the app was closed or stopped) leaves its folder: only our own names, beside the app.
+  try {
+    for (const name of leftoverStagings(readdirSync(parentOf(bundle)))) rmSync(`${parentOf(bundle)}/${name}`, { recursive: true, force: true })
+  } catch {
+    // Not readable or not writable: the next start tries again.
+  }
   try {
     removePreviousAfterStart(previousPathOf(bundle), baseOf(bundle), running, { plistValue: realTools.plistValue })
   } catch {
@@ -373,7 +380,7 @@ export function macView(): MacView {
 }
 
 /** The window's Mac actions. Names and choices only. */
-export function registerMacUpdateHandlers(isFree: () => boolean, after: () => Promise<unknown>): void {
+export function registerMacUpdateHandlers(isFree: () => boolean, after: () => Promise<unknown>, changed: () => void = () => undefined): void {
   ipcMain.handle('update:mac-move', () => {
     moveProblem = moveToApplications()
     return after()
@@ -383,7 +390,10 @@ export function registerMacUpdateHandlers(isFree: () => boolean, after: () => Pr
     return after()
   })
   ipcMain.handle('update:mac-chip', async () => {
-    await chipPress()
+    const pressed = chipPress()
+    // The window shows that it is working while the file comes in.
+    changed()
+    await pressed
     return after()
   })
   ipcMain.handle('update:mac-chip-restart', () => {

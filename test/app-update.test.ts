@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_UPDATE_SETTINGS,
+  REPO_ID_API,
   isAllowedUrl,
   isNewer,
   parseRelease,
@@ -28,6 +29,7 @@ vi.mock('electron', () => ({
   },
   net: { fetch: () => Promise.reject(new Error('the real network is not used in tests')) },
   shell: { openExternal: (url: string) => (hoisted.openExternal ? hoisted.openExternal(url) : Promise.resolve()) },
+  BrowserWindow: { getAllWindows: () => [] },
   ipcMain: { handle: (name: string, run: (...a: unknown[]) => unknown) => void hoisted.handlers.set(name, run) }
 }))
 // Shaped like the real package: CommonJS, so everything is on the default export and nothing is a named one.
@@ -145,10 +147,20 @@ describe('reading an answer', () => {
     expect(asked).toBe(false)
   })
 
-  it('reports no release yet (404) as not-found, and errors and offline as http', async () => {
+  it('reports no release yet (404) as not-found, a GitHub problem as github, and no connection as offline', async () => {
     await expect(readChecked(fetchThat(() => new Response('no', { status: 404 })), url, limits)).rejects.toMatchObject({ problem: 'not-found' })
-    await expect(readChecked(fetchThat(() => new Response('no', { status: 500 })), url, limits)).rejects.toMatchObject({ problem: 'http' })
-    await expect(readChecked(fetchThat(() => new TypeError('offline')), url, limits)).rejects.toMatchObject({ problem: 'http' })
+    await expect(readChecked(fetchThat(() => new Response('no', { status: 503 })), url, limits)).rejects.toMatchObject({ problem: 'github' })
+    await expect(readChecked(fetchThat(() => new TypeError('fetch failed')), url, limits)).rejects.toMatchObject({ problem: 'offline' })
+  })
+
+  it('a limit with nothing left is limited, with the reset time from GitHub', async () => {
+    const answer = () => new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1800000000' } })
+    await expect(readChecked(fetchThat(answer), url, limits)).rejects.toMatchObject({ problem: 'limited', reset: 1800000000 })
+    const tooMany = () => new Response('{}', { status: 429 })
+    await expect(readChecked(fetchThat(tooMany), url, limits)).rejects.toMatchObject({ problem: 'limited', reset: null })
+    // A 403 with calls left is not a limit: it is shown as a plain http problem.
+    const forbidden = () => new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '40' } })
+    await expect(readChecked(fetchThat(forbidden), url, limits)).rejects.toMatchObject({ problem: 'http' })
   })
 
   it('refuses an answer over the size limit, declared or not', async () => {
@@ -170,12 +182,13 @@ describe('the check, against a fake GitHub', () => {
   let opened: string[] = []
 
   /** Answers the latest-release address only. The release JSON is what the scenario says. */
-  function fakeGitHub(answer: { json?: string; status?: number; offline?: boolean }): FetchLike {
-    return (url) => {
+  function fakeGitHub(answer: { json?: string; status?: number; offline?: boolean; headers?: Record<string, string>; stall?: boolean }): FetchLike {
+    return (url, init) => {
       calls.push(url)
-      if (answer.offline) return Promise.reject(new TypeError('offline'))
-      if (url !== latestApi) return Promise.resolve(new Response('missing', { status: 404 }))
-      return Promise.resolve(new Response(answer.json ?? '{}', { status: answer.status ?? 200 }))
+      if (answer.offline) return Promise.reject(new TypeError('fetch failed'))
+      if (answer.stall) return new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))))
+      if (url !== latestApi && url !== REPO_ID_API) return Promise.resolve(new Response('missing', { status: 404 }))
+      return Promise.resolve(new Response(answer.json ?? '{}', { status: answer.status ?? 200, headers: answer.headers }))
     }
   }
   const release = (tag: string, extra: Record<string, unknown> = {}) => JSON.stringify({ tag_name: tag, draft: false, prerelease: false, assets: [], ...extra })
@@ -241,20 +254,78 @@ describe('the check, against a fake GitHub', () => {
     expect(main.testHooks.getState()).toEqual({ kind: 'none-published' })
   })
 
-  it('broken JSON is shown to a person who asked, and stays quiet on start', async () => {
+  it('broken JSON is shown to a person who asked as unreadable, and stays quiet on start', async () => {
     main.testHooks.setFetch(fakeGitHub({ json: '{ not json' }))
     await main.testHooks.runCheck(true)
-    expect(main.testHooks.getState()).toEqual({ kind: 'failed', reason: "Couldn't check. Try again later." })
+    expect(main.testHooks.getState()).toEqual({ kind: 'check-failed', failure: 'unreadable', resetAt: null })
     await main.testHooks.runCheck(false)
     expect(main.testHooks.getState()).toEqual({ kind: 'idle' })
   })
 
-  it('offline: a plain line on a manual check, nothing on the start check', async () => {
+  it('offline: a plain line on a manual check, and the start check only remembers it', async () => {
     main.testHooks.setFetch(fakeGitHub({ offline: true }))
     await main.testHooks.runCheck(false)
     expect(main.testHooks.getState()).toEqual({ kind: 'idle' })
+    expect(main.currentView().lastFailure).toMatchObject({ failure: 'offline' })
     await main.testHooks.runCheck(true)
-    expect(main.testHooks.getState().kind).toBe('failed')
+    expect(main.testHooks.getState()).toEqual({ kind: 'check-failed', failure: 'offline', resetAt: null })
+  })
+
+  it('a limit with nothing left says limited, with the reset time from GitHub', async () => {
+    main.testHooks.setFetch(fakeGitHub({ status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1900000000' } }))
+    await main.testHooks.runCheck(true)
+    expect(main.testHooks.getState()).toEqual({ kind: 'check-failed', failure: 'limited', resetAt: 1900000000000 })
+  })
+
+  it('a GitHub problem (5xx) and a slow answer are each named', async () => {
+    main.testHooks.setFetch(fakeGitHub({ status: 502 }))
+    await main.testHooks.runCheck(true)
+    expect(main.testHooks.getState()).toMatchObject({ kind: 'check-failed', failure: 'github' })
+    main.testHooks.setFetch(fakeGitHub({ json: '', stall: true }))
+    main.testHooks.setStallMs(20)
+    await main.testHooks.runCheck(true)
+    expect(main.testHooks.getState()).toMatchObject({ kind: 'check-failed', failure: 'timeout' })
+    main.testHooks.setStallMs(null)
+  })
+
+  it('a renamed repository: the name is refused, the fixed number answers and the newer version is offered', async () => {
+    main.testHooks.setFetch((url) => {
+      calls.push(url)
+      if (url === latestApi) return Promise.resolve(new Response(null, { status: 301, headers: { location: 'https://api.github.com/x' } }))
+      if (url === REPO_ID_API) return Promise.resolve(new Response(release('v9.9.9'), { status: 200 }))
+      return Promise.resolve(new Response('missing', { status: 404 }))
+    })
+    await main.testHooks.runCheck(true)
+    expect(calls).toEqual([latestApi, REPO_ID_API])
+    expect(main.testHooks.getState()).toMatchObject({ kind: 'available', version: '9.9.9' })
+  })
+
+  it('a refused name and a number that is also refused say the page has moved, and only two addresses are asked', async () => {
+    main.testHooks.setFetch((url) => {
+      calls.push(url)
+      return Promise.resolve(new Response(null, { status: 301, headers: { location: 'https://api.github.com/x' } }))
+    })
+    await main.testHooks.runCheck(true)
+    expect(calls).toEqual([latestApi, REPO_ID_API])
+    expect(main.testHooks.getState()).toEqual({ kind: 'check-failed', failure: 'moved', resetAt: null })
+  })
+
+  it('a 404 on the name and on the number is "no version published yet"', async () => {
+    main.testHooks.setFetch(fakeGitHub({ status: 404 }))
+    await main.testHooks.runCheck(true)
+    expect(calls).toEqual([latestApi, REPO_ID_API])
+    expect(main.testHooks.getState()).toEqual({ kind: 'none-published' })
+  })
+
+  it('a good check records when it finished, and a later good check clears the last failure', async () => {
+    main.testHooks.setFetch(fakeGitHub({ offline: true }))
+    await main.testHooks.runCheck(false)
+    expect(main.currentView().lastFailure).not.toBeNull()
+    main.testHooks.setFetch(fakeGitHub({ json: release('v0.0.1') }))
+    await main.testHooks.runCheck(true)
+    expect(main.currentView().checkedAt).toEqual(expect.any(Number))
+    expect(main.currentView().lastFailure).toBeNull()
+    expect(main.currentView().running).toBe('0.1.0')
   })
 
   it('switched off, the start check sends nothing; Check for updates still works', async () => {
@@ -403,6 +474,13 @@ describe('the check, against a fake GitHub', () => {
         else process.env['APPIMAGE'] = previous
       }
     })
+  })
+
+  it('the window gets both versions: the one that is out, and the one that runs', async () => {
+    main.registerUpdateHandlers()
+    main.testHooks.setFetch(async () => new Response(JSON.stringify({ tag_name: 'v9.9.9', draft: false, prerelease: false, assets: [] })))
+    // Once both had the name "version", and the line said that the running version is out.
+    expect(await hoisted.handlers.get('update:check')!({})).toMatchObject({ kind: 'available', version: '9.9.9', running: '0.1.0' })
   })
 
   it('a check by hand with the start check off leaves the switch off', async () => {

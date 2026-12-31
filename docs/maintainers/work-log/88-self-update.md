@@ -67,3 +67,14 @@
 - The swap and its rollback: `swapBundles` in `src/core/mac-update.ts`; the start cleanup: `macStartup` in `src/main/mac-update.ts`.
 - Nothing downloads: `fetchManifestFrom` and `stageUpdateZip`; the manifest URL is `MANIFEST_URL` in `src/main/mac-update.ts`.
 - The line does not show: `macView()` and `placeProblem` in `src/core/mac-update.ts`.
+
+## Second pass: what the line says (update-check)
+- After each check by hand the line names the running version and says "You have the newest version, X. Checked just now." (or "Checked 5 minutes ago"). "Checking…" disables the button. The result is focused and announced.
+- A failed check says why, in plain words, with "Try again" and "Open on GitHub": offline, limited (with the reset time from GitHub), GitHub problem (5xx), too slow, page moved, unreadable. The main process writes the reason to the console. Automatic checks stay quiet; Settings shows the last failure.
+- A refused redirect or a 404 on the name asks the fixed repository number once more (`REPO_ID_API`). Nothing else is tried.
+- The window gets each change as an event (`update:changed`); one listener per window (`src/renderer/src/update-store.ts`). No 15 second poll for the update line.
+- A check runs again every 24 hours while the app is open, only with the switch on and the app free.
+- Files: `src/core/app-update.ts` (rules and words), `src/main/app-update.ts` (checks, broadcast), `src/renderer/src/AppUpdateLine.tsx`, `src/renderer/src/update-store.ts`, `Settings.tsx`, `src/preload/index.ts`, `.github/workflows/mac-disk.yml` (by-hand measurement of the three addresses).
+- Tested: test/app-update.test.ts and test/app-update-words.test.ts against the fake GitHub. One break (fallback off) made 3 tests fail. House tests, tsc and build pass.
+- Not done: the running-app walk and the 1080 px pictures for each state. No fake answer can reach the packaged app yet. The 0.1.0 redirect case is shown by the fake only, not on a real Mac.
+- If this breaks, look at: `doCheck` and `fetchRelease` in `src/main/app-update.ts`; `readChecked` in `src/core/app-update.ts` for the problem names; `wordsFor` in `AppUpdateLine.tsx`.
