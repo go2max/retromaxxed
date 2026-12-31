@@ -30,6 +30,7 @@ export default function LivePart({ run }: { run: Run }) {
   const [status, setStatus] = useState<LiveStatus | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const seqRef = useRef(0)
+  const sectionRef = useRef<HTMLElement | null>(null)
   const runningRef = useRef(false)
   const inFlight = useRef(false)
 
@@ -102,9 +103,16 @@ export default function LivePart({ run }: { run: Run }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running])
 
-  // Closing the page (or leaving the tool) stops the live view.
+  // Closing the page (or leaving the tool) stops the live view. Tabs are hidden, not closed: a hidden section has no size.
+  // Scrolling away does not stop it.
   useEffect(() => {
+    const section = sectionRef.current
+    const watch = section ? new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.boundingClientRect.width === 0 && e.boundingClientRect.height === 0) && runningRef.current) void run('live-stop', {}).then(() => setOn(false))
+    }) : null
+    if (section && watch) watch.observe(section)
     return () => {
+      watch?.disconnect()
       if (runningRef.current) void run('live-stop', {})
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,7 +122,7 @@ export default function LivePart({ run }: { run: Run }) {
   const seconds = status ? status.remainingSeconds % 60 : 0
 
   return (
-    <section className="section" aria-label="Live view">
+    <section className="section" aria-label="Live view" ref={sectionRef}>
       <h3>Live view</h3>
       <p className="muted small">
         Shows the handheld’s screen here, a few pictures a second, over the same connection as before. Games may run slower while this is on.
