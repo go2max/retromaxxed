@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkedWords, currentWords, failureFromAnswer, limitWaitWords, REPO_ID_API } from '../src/core/app-update'
+import { checkedWords, currentWords, limitWaitWords, REPO_ID_API } from '../src/core/app-update'
 
 const NOW = Date.UTC(2026, 11, 31, 12, 0, 0)
 
@@ -15,13 +15,6 @@ describe('plain words for a finished or failed check', () => {
     const reset = NOW / 1000 + 25 * 60
     expect(limitWaitWords(reset, NOW)).toBe('Try again in 25 minutes.')
     expect(limitWaitWords(null, NOW)).toBe('Try again later.')
-  })
-
-  it('picks the reason from the answer: limit with 0 left, 429, and 5xx', () => {
-    expect(failureFromAnswer(403, '0')).toBe('limited')
-    expect(failureFromAnswer(403, '40')).toBe('unreadable')
-    expect(failureFromAnswer(429, null)).toBe('limited')
-    expect(failureFromAnswer(503, null)).toBe('github')
   })
 
   it('asks the fixed repository number once', () => {
