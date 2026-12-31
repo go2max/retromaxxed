@@ -13,6 +13,7 @@ export const MAX_TOOL_BYTES = 20 * 1024 * 1024
 /** Most files one tool may put in the tools folder. Matches MAX_TOOL_FILES in changes.ts. */
 export const MAX_TOOL_FILES = 8
 export const SYSTEMS = ['arkos', 'darkos'] as const
+export type SystemName = (typeof SYSTEMS)[number]
 export const REAL_HANDHELD_NOTE = 'not-tried'
 
 export interface ToolCheck {
