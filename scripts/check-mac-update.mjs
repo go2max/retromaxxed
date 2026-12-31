@@ -33,7 +33,7 @@ try {
   // 1. Bundle the core rules with Vite (the project's own bundler), so this script can import them.
   const { build } = await import(`${root}node_modules/vite/dist/node/index.js`)
   entryPath = `${root}node_modules/.check-mac-update-entry.ts`
-  writeFileSync(entryPath, "export * from '../src/core/mac-update'\nexport { httpsTransport } from '../src/core/system-download'\n")
+  writeFileSync(entryPath, `export * from ${JSON.stringify(`${root}src/core/mac-update`)}\nexport { httpsTransport } from ${JSON.stringify(`${root}src/core/system-download`)}\n`)
   const built = await build({
     configFile: false,
     logLevel: 'silent',
