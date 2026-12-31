@@ -3758,6 +3758,8 @@ export async function applyCommunityToolFile(
   )
 }
 
+const TOOLS_DIR = 'tools'
+
 /** Writes the given files under root as one change of the given kind. Shared by start-up files and tools. */
 async function runApplyStartUp(
   root: string,
@@ -3787,6 +3789,8 @@ async function runApplyStartUp(
 
   try {
     await checkRoot(root)
+    // A card with no tools folder (the sample card has none) gets one. A failed copy removes it again.
+    if (kind === 'community') await ensureDirs(root, [TOOLS_DIR], created)
     for (const w of items) {
       const info = await entryAt(root, w.path)
       if (info !== null && !info.isFile()) throw new Stop('other')

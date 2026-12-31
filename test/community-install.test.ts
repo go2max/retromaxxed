@@ -269,6 +269,18 @@ describe('the tool, from check to undo', () => {
     expect(await snapshot(card)).toEqual(before)
   })
 
+  it('copies into a card that has no tools folder yet (the sample card has none)', async () => {
+    const drive = await makeCard()
+    await rm(join(card, 'tools'), { recursive: true, force: true })
+    setCommunityListForTests(listOf(entryFor(SAMPLE_BODY)))
+    setCommunityFetchForTests(fakeFetch(SAMPLE_BODY))
+    const context = contextFor(drive)
+    const checked = (await tool.actions.check!(context, { id: 'sample-tool' })) as { planId: string; signature: string }
+    const done = (await tool.actions.install!(context, { planId: checked.planId, signature: checked.signature, acceptSystem: true })) as { status: string }
+    expect(done.status).toBe('done')
+    expect(await readFile(join(card, 'tools', 'sample.sh'))).toEqual(SAMPLE_BODY)
+  })
+
   it('refuses a changed download and copies nothing', async () => {
     const drive = await makeCard()
     setCommunityListForTests(listOf(entryFor(SAMPLE_BODY)))
@@ -322,6 +334,22 @@ describe('the tool, from check to undo', () => {
     expect(removed.status).toBe('done')
     expect(await readdir(join(card, 'tools'))).toEqual(['PortMaster.sh'])
     expect(await readFile(join(card, 'tools', 'PortMaster.sh'), 'utf8')).toBe('other tool\n')
+  })
+
+  it('copies again after Undo took the file away (the record says installed, the card does not)', async () => {
+    const drive = await makeCard()
+    setCommunityListForTests(listOf(entryFor(SAMPLE_BODY)))
+    setCommunityFetchForTests(fakeFetch(SAMPLE_BODY))
+    const context = contextFor(drive)
+    const first = (await tool.actions.check!(context, { id: 'sample-tool' })) as { planId: string; signature: string }
+    await tool.actions.install!(context, { planId: first.planId, signature: first.signature, acceptSystem: true })
+    await rm(join(card, 'tools', 'sample.sh'))
+    const again = (await tool.actions.check!(context, { id: 'sample-tool' })) as { status: string; mode: string; planId: string; signature: string }
+    expect(again.status).toBe('preview')
+    expect(again.mode).toBe('install')
+    const done = (await tool.actions.install!(context, { planId: again.planId, signature: again.signature, acceptSystem: true })) as { status: string }
+    expect(done.status).toBe('done')
+    expect(await readFile(join(card, 'tools', 'sample.sh'))).toEqual(SAMPLE_BODY)
   })
 
   it('will not remove a file that changed since the app added it', async () => {

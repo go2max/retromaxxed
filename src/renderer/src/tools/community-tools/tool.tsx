@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import { problemText } from '../index'
 import './tool.css'
@@ -57,7 +57,7 @@ const STATE_WORDS: Record<Entry['state'], string> = {
   unreadable: "The card's state can't be read."
 }
 
-function ToolCard({ entry, run }: { entry: Entry } & Pick<ToolScreenProps, 'run'>) {
+function ToolCard({ entry, run, changed }: { entry: Entry; changed: () => void } & Pick<ToolScreenProps, 'run'>) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -99,6 +99,7 @@ function ToolCard({ entry, run }: { entry: Entry } & Pick<ToolScreenProps, 'run'
     if (value.status === 'done') setDone(true)
     setMessage(String(value.message ?? ''))
     setPreview(null)
+    changed()
   }
 
   const remove = async () => {
@@ -107,9 +108,10 @@ function ToolCard({ entry, run }: { entry: Entry } & Pick<ToolScreenProps, 'run'
     if (!value) return
     if (value.status === 'refused') return setMessage(String(value.reason ?? 'Nothing was removed.'))
     setMessage(String(value.message ?? ''))
+    changed()
   }
 
-  const canCheck = entry.state === 'not-installed' || (entry.state === 'installed' && entry.newerListed)
+  const canCheck = entry.state === 'not-installed' || entry.state === 'missing' || (entry.state === 'installed' && entry.newerListed)
   const canRemove = entry.state === 'installed' || entry.state === 'missing'
   const needsAccept = preview?.systemNote != null
 
@@ -210,24 +212,34 @@ function ToolCard({ entry, run }: { entry: Entry } & Pick<ToolScreenProps, 'run'
 
 function Screen({ run }: ToolScreenProps) {
   const [list, setList] = useState<ListResult | null>(null)
-  useEffect(() => {
-    let live = true
+  // Reads the list again: after a copy, an Undo or a removal, each entry's state must match the card.
+  const reload = useCallback(() => {
     void run('list').then((result) => {
-      if (!live) return
       if (result.ok) setList(result.value as ListResult)
       else setList({ status: 'blocked', tools: [], message: problemText({ ok: false, reason: result.reason }) })
     })
-    return () => {
-      live = false
-    }
-    // Once per card: the screen is keyed to the card.
+    // The run function is the same for the life of the screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  useEffect(() => {
+    reload()
+  }, [reload])
+  // The screen stays open while another tab is shown, so an Undo in History is not seen here. Read again when shown.
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const node = rootRef.current
+    if (!node || typeof IntersectionObserver === 'undefined') return
+    const watch = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) reload()
+    })
+    watch.observe(node)
+    return () => watch.disconnect()
+  }, [reload])
 
-  if (list === null) return <p className="muted small">Reading the list…</p>
+  if (list === null) return <div ref={rootRef}><p className="muted small">Reading the list…</p></div>
   if (list.status === 'list-broken') {
     return (
-      <div className="ct-screen">
+      <div className="ct-screen" ref={rootRef}>
         <p className="callout" role="alert">The list of tools can't be read, so none are shown. Nothing can be copied.</p>
         <ul className="ct-list small">
           {(list.problems ?? []).map((p) => (
@@ -237,19 +249,19 @@ function Screen({ run }: ToolScreenProps) {
       </div>
     )
   }
-  if (list.status === 'blocked') return <p className="callout" role="status">{list.message}</p>
+  if (list.status === 'blocked') return <p className="callout" role="status" ref={rootRef}>{list.message}</p>
   if (list.tools.length === 0) {
     return (
-      <div className="ct-screen">
+      <div className="ct-screen" ref={rootRef}>
         <p>No tools are on the list yet.</p>
         <p className="small muted">A tool is added only after someone has checked it, through a reviewed change. Nothing is shown here until then.</p>
       </div>
     )
   }
   return (
-    <div className="ct-screen">
+    <div className="ct-screen" ref={rootRef}>
       {list.tools.map((entry) => (
-        <ToolCard key={entry.id} entry={entry} run={run} />
+        <ToolCard key={entry.id} entry={entry} run={run} changed={reload} />
       ))}
     </div>
   )

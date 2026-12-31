@@ -148,7 +148,8 @@ const check: ToolAction = async (context, args) => {
   if (!row || !state.ok) return { status: 'refused', reason: "The app's record for this card can't be read. Nothing can be changed until it is fixed." }
   let mode: Session['mode']
   let expectBefore: string | null = null
-  if (row.state === 'not-installed') mode = 'install'
+  // A record whose file is gone (Undo took it away) is copied again as a new install.
+  if (row.state === 'not-installed' || row.state === 'missing') mode = 'install'
   else if (row.state === 'installed' && row.newerListed) {
     mode = 'update'
     expectBefore = state.state.installed.find((i) => i.id === tool.id)?.sha256 ?? null
@@ -191,7 +192,7 @@ const install: ToolAction = async (context, args) => {
   if (blocked || !state.ok) return { status: 'refused', reason: blocked ?? "The app's record for this card can't be read." }
   const row = rows.find((r) => r.id === session.tool.id)
   const sameState =
-    (session.mode === 'install' && row?.state === 'not-installed') || (session.mode === 'update' && row?.state === 'installed' && row.newerListed)
+    (session.mode === 'install' && (row?.state === 'not-installed' || row?.state === 'missing')) || (session.mode === 'update' && row?.state === 'installed' && row.newerListed)
   if (!sameState) {
     sessions.delete(a.planId)
     return { status: 'refused', reason: 'The card changed after the check. Nothing was copied. Check again.' }
