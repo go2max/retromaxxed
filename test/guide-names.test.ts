@@ -35,6 +35,8 @@ const ALLOWED: Record<string, string> = {
   Status: 'a handheld app screen (in handheld/screens, not src)',
   'Find a game': 'a handheld app screen and a label (in handheld/ or src)',
   'Test this handheld': 'a handheld app screen (in handheld/screens, not src)',
+  'Sleep and battery test': 'a handheld app screen (in handheld/screens, not src)',
+  'Facts for the project': 'a handheld app screen and a heading in the desktop app',
   Update: 'a handheld app screen (in handheld/app.sh, not src)',
   Remove: 'a handheld app screen (in handheld/app.sh, not src)',
   Hardware: 'a tab name (in src/renderer/src/Tabs.tsx)',
