@@ -30,7 +30,7 @@ Everything is in your games folder (`roms`, or `roms2` if you have a second card
 - `rk3326-studio/tags.json`: game tags.
 - `rk3326-studio/games.jsonl`, `plays.jsonl` and `plays-totals.jsonl`: play records. Quick exits and play time only.
 - `rk3326-studio/find-index.tsv`: the list used by **Find a game**.
-- `rk3326-studio/handheld-changes.txt`, `handheld-test.txt`, `wifi-check.txt`, `ssh-request.txt` and `ssh-answer.txt`: plain records of what it did and found.
+- `rk3326-studio/handheld-changes.txt`, `handheld-test.txt`, `sleep-tests.txt`, `facts-for-project.txt`, `wifi-check.txt`, `ssh-request.txt` and `ssh-answer.txt`: plain records of what it did and found.
 - `rk3326-studio/state/`, `helper.json` and the rest of the folder: the app's own working files.
 - `.rk3326-studio/`: copies of old game lists from **Clean up Last Played**, and pictures that were taken out of the rotation. Nothing here is deleted by the app.
 
@@ -70,10 +70,25 @@ Open **Options**, then **Tools**, then **RetroMaxxed**. The menu has:
 - **Find a game**: type letters, or browse by first letter. Results are grouped by console, with a count for each, such as "Super Nintendo (4)". Choose a console name to show only that one. Choose "All consoles" to show them all again. Accents are ignored, so `pokemon` finds `Pokémon`. The shoulder buttons (L1 and R1) move the list a page at a time. They do not jump from one console to the next.
 - **Status**: the app's version and settings.
 - **Test this handheld**: a screen to try the buttons, the screen colours and the sound.
+- **Sleep and battery test**: measures what the battery loses while the handheld sleeps. See below.
+- **Facts for the project**: writes what the project needs to know about this handheld to one text file, its battery and sleep included. You can read and copy it in the desktop app. Nothing is sent.
 - **Update**: shown only when a newer version is on the card.
 - **Remove**: see below.
 
 Use the d-pad to move. The screen shows which button does what. **B** always goes back.
+
+## Test the sleep and the battery
+
+1. Charge the handheld, then unplug it.
+2. Open **Sleep and battery test** and choose **Yes**. It writes down the charge.
+3. Leave the app, start a game and save in it. Press the power button once, so the handheld sleeps.
+4. Leave it for an hour or more. Overnight is best.
+5. Wake it. Look whether the game is still there, and whether your save loads.
+6. Open **Sleep and battery test** again and choose to see the result. It asks about the game and the save.
+
+The result says how long the handheld really slept, what the battery lost, and how much that is an hour. Some systems can't tell how long they slept, and then it says so. If the handheld switched off or restarted, it says that instead. The battery is read in whole percents, so a short test says little.
+
+The app doesn't put the handheld to sleep and changes no setting. The newest 20 results are kept on your card, and the newest 5 are added to **Facts for the project** the next time you choose it.
 
 ## Remove it
 

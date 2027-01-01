@@ -6,7 +6,7 @@
     "also": ["facts for the project", "handheld facts", "usb facts", "copy handheld facts", "send handheld details"],
     "short": "On the handheld, choose Facts for the project. Then copy the text this page shows. Nothing is sent.",
     "body": [
-      { "type": "p", "text": "1. On the handheld, open RetroMaxxed from the Tools menu and choose Facts for the project. The handheld reads what it needs to know about itself: its kernel, USB, screen, system and SSH. It only reads. It writes one text file in the RetroMaxxed folder on the games card." },
+      { "type": "p", "text": "1. On the handheld, open RetroMaxxed from the Tools menu and choose Facts for the project. The handheld reads what it needs to know about itself: its kernel, USB, screen, battery, sleep, system and SSH. It only reads. It writes one text file in the RetroMaxxed folder on the games card." },
       { "type": "p", "text": "2. Take the card back to the computer. Open the Handheld tab and go to Facts for the project at the bottom. The whole text is shown there. Read it first." },
       { "type": "p", "text": "3. Press Copy, then paste the text into a GitHub issue or send it to a person. The app never sends it for you." },
       { "type": "p", "text": "The file leaves out things that could identify you or your network: serial numbers, MAC and IP addresses, Wi-Fi names and passwords, host and user names, and the start-up command line. The lines left out are counted at the end. A fact that says not found was not on the handheld, or the handheld could not give it." }

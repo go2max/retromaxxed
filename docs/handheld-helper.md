@@ -21,6 +21,8 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/collections/<name>.list` | app | one list per collection: `format=1`, `name=`, optional `tag=`, then card paths (`snes/Game.sfc`). The start-up script writes the menu's `custom-<name>.cfg` from it (full `/roms` or `/roms2` paths) and turns it on in `es_settings.cfg`. Removing a list moves it to `.rk3326-studio/archive/collections/` |
 | `rk3326-studio/collections-notes.txt` | start-up script | what the last start did with the lists (left-out games, clashes, changed files); written only when it changes |
 | `rk3326-studio/tags.json` | app | game tags, 2 MB max: `{"format":1,"tags":[{"id","name","color"}],"games":[{"path","tags":[ids]}]}`. Paths are from the games partition with `/` (`snes/Game.sfc`). A newer `format` is ignored. The version before the last save is kept in `.rk3326-studio/` |
+| `rk3326-studio/sleep-tests.txt` | Sleep and battery test screen | one plain line per finished test, newest 20: date, minutes, time asleep, charge before and after, the game and its save. The newest 5 go into `facts-for-project.txt` |
+| `rk3326-studio/state/sleep-test.txt` | Sleep and battery test screen | the first visit of a running test (`format=1`, clocks, charge, the kernel's random id of this start). Removed when the result is saved |
 | `rk3326-studio/state/` | boot stage | last picture, and temporary files |
 | `/var/lib/rk3326-studio/` (root, 0700) | handheld app, start-up script | the undo list (`changes.tsv`) and originals of system files; not on the card |
 | `rk3326-studio/games.jsonl` | game-end hook | quick exits (under 20 s): `{"v":1,"t","game","s","oom":false,"log"}`; a worked game after one: `{"v":1,"t","game","ok":true}`. A game on the other games folder adds `"root":"roms2"` (or `"roms"`) at the end |
@@ -212,6 +214,14 @@ needs `evtest` and `timeout` and a dArkOS joystick under `/dev/input/by-path`; w
 Each run writes `rk3326-studio/handheld-test.txt` on the card, in the app's folder, with what was seen and what was
 skipped. The tone plays at the current volume; the app never raises it. Not tried on a real handheld.
 
+## Sleep and battery test
+
+`handheld/screens/56-sleep-test.sh`, with the readings in `55-facts.sh`. Two visits, and nothing runs in between. Time asleep is
+`/proc/uptime` (counts sleep) minus `CLOCK_MONOTONIC` (does not), which needs `python3`. Without it, the suspend counter
+only says whether it slept at all; without both, "time asleep not known". A changed `boot_id` means the handheld was
+switched off or restarted, and then no time is given. A rate is only given after 60 minutes, and not with the charger in.
+Not tried on a real handheld.
+
 ## Leaderboard
 
 Longest played, most sessions, total time, the badges, and "What next?" (one random line of `what-next.txt`; the
@@ -244,5 +254,7 @@ The suites that run the scripts are Linux-only: the scripts are written for the 
 - Theme files may be `.png` or `.jpg` in either case; EmulationStation loads a JPEG named `.png`.
 - `/proc/uptime` and `/sys/power/suspend_stats/success` exist on these kernels (the suspend counter is optional: if
   it is missing, sleep cannot be seen).
+- For the sleep test: the battery is in `/sys/class/power_supply` with the type `Battery`, `python3` is there, and a short
+  press of the power button sleeps.
 - `dialog` and `/opt/inttools/gptokeyb` are present as in dArkOSen; without them the app prints text and changes nothing.
 - `sudo -n` works for user `ark` in the Tools menu, as the other dArkOS tools use it.

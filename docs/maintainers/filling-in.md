@@ -374,6 +374,24 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/55-facts.sh` | Facts for the project |
 | `handheld/screens/55-facts.sh` | The file is on the games card, in the rk3326-studio folder. Open the desktop app to copy it. Nothing was sent. |
 | `handheld/screens/55-facts.sh` | The facts file couldn't be written to the card. Nothing was sent. Try again later. |
+| `handheld/screens/56-sleep-test.sh` | Sleep and battery test |
+| `handheld/screens/56-sleep-test.sh` | This handheld's clock can't be read, so the test can't be done here. Nothing was changed. |
+| `handheld/screens/56-sleep-test.sh` | The card couldn't be written to, so the test was not started. |
+| `handheld/screens/56-sleep-test.sh` | Started. Battery: … percent. (then five steps) |
+| `handheld/screens/56-sleep-test.sh` | Was your game still there when it woke up? |
+| `handheld/screens/56-sleep-test.sh` | Yes, it went on |
+| `handheld/screens/56-sleep-test.sh` | No, it was gone |
+| `handheld/screens/56-sleep-test.sh` | I had no game open |
+| `handheld/screens/56-sleep-test.sh` | Does the save you made still load? |
+| `handheld/screens/56-sleep-test.sh` | I haven't checked |
+| `handheld/screens/56-sleep-test.sh` | Yes, it loads |
+| `handheld/screens/56-sleep-test.sh` | No, it doesn't |
+| `handheld/screens/56-sleep-test.sh` | A test is running. B goes back and leaves it running. |
+| `handheld/screens/56-sleep-test.sh` | See the result |
+| `handheld/screens/56-sleep-test.sh` | Start again |
+| `handheld/screens/56-sleep-test.sh` | This measures what the battery loses while the handheld sleeps, and whether your game is still there. It writes down the charge now, and again when you come back. It changes no setting. Start? |
+| `handheld/screens/56-sleep-test.sh` | The result couldn't be written to the card. The test is still open: try again later. |
+| `handheld/screens/56-sleep-test.sh` | Saved on the card. Choose Facts for the project to add it to the text for the project. |
 
 ## Likely entry in lists (handheld)
 

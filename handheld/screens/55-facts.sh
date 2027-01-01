@@ -2,7 +2,7 @@
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
-# Reads what the project needs to know about this handheld (USB, screen, system, SSH) and writes it to one plain text
+# Reads what the project needs to know about this handheld (USB, screen, battery, sleep, system, SSH) and writes it to one plain text
 # file in this app's folder on the games card. Only reads: no module loading, no writes outside that file, no network, and no
 # root command except "sudo -n true". Every read has a time limit, and the whole thing stops reading after 15 seconds.
 # Anything that looks private (serial numbers, MAC or IP addresses, Wi-Fi names or passwords, host and user names, the
@@ -216,6 +216,90 @@ facts_system() {
   echo "System version: ${ver:-not found}"
 }
 
+# One battery value from sysfs: cleaned, "not found" when there is no such file, "couldn't read" when it gives nothing.
+# The name, the maker and the serial number of a battery are never read.
+facts_power_value() { # folder key
+  local v
+  if [ ! -e "$1/$2" ]; then echo "not found"; return 0; fi
+  if ! v=$(facts_run cat "$1/$2" 2>/dev/null); then echo "couldn't read"; return 0; fi
+  v=$(printf '%s' "$v" | facts_clean 24)
+  [ -n "$v" ] || v="couldn't read"
+  echo "$v"
+}
+
+# The folder of the handheld's own battery. A battery with the scope "Device" belongs to something connected to it.
+facts_battery_dir() {
+  local d
+  for d in "$FS"/sys/class/power_supply/*; do
+    [ -d "$d" ] || continue
+    [ "$(cat "$d/type" 2>/dev/null)" = Battery ] || continue
+    [ "$(cat "$d/scope" 2>/dev/null)" = Device ] && continue
+    printf '%s' "$d"
+    return 0
+  done
+  return 1
+}
+
+# The charge in percent, 0 to 100, or nothing when it can't be told.
+facts_battery_level() {
+  local d v
+  d=$(facts_battery_dir) || return 0
+  v=$(facts_power_value "$d" capacity)
+  case "$v" in ''|*[!0-9]*|????*) return 0 ;; esac
+  if [ "$v" -le 100 ]; then printf '%s' "$v"; fi
+}
+
+facts_battery() {
+  local d k
+  echo "Battery (/sys/class/power_supply, numbers as the kernel gives them):"
+  if ! d=$(facts_battery_dir); then echo "  not found"; return 0; fi
+  for k in capacity status health technology voltage_now current_now charge_now charge_full charge_full_design cycle_count temp; do
+    echo "  $k: $(facts_power_value "$d" "$k")"
+  done
+}
+
+# Seconds since the start, time asleep included (/proc/uptime). Nothing when it can't be read.
+facts_uptime() {
+  local v
+  v=$(cut -d. -f1 "$FS/proc/uptime" 2>/dev/null)
+  case "$v" in ''|*[!0-9]*) return 0 ;; esac
+  printf '%s' "$v"
+}
+
+# Seconds since the start, time asleep left out. Only a program can ask for this clock (CLOCK_MONOTONIC), so it needs
+# python3. Nothing when it can't be read. Uptime minus this is the time the handheld was really asleep.
+facts_awake() {
+  local v
+  command -v python3 >/dev/null 2>&1 || return 0
+  v=$(facts_run python3 -I -c 'import time; print(int(time.monotonic()))' 2>/dev/null)
+  case "$v" in ''|*[!0-9]*) return 0 ;; esac
+  printf '%s' "$v"
+}
+
+# What the kernel offers for sleep, how long the handheld slept since its start, and the last sleep tests.
+facts_sleep() {
+  local k f v up awake
+  echo "Sleep:"
+  for k in state mem_sleep suspend_stats/success suspend_stats/fail; do
+    f="$FS/sys/power/$k"
+    if [ ! -e "$f" ]; then v="not found"
+    elif ! v=$(facts_run cat "$f" 2>/dev/null); then v="couldn't read"
+    else v=$(printf '%s' "$v" | tr -cd 'a-z0-9_ []' | cut -c 1-40); [ -n "$v" ] || v="empty"; fi
+    echo "  /sys/power/$k: $v"
+  done
+  up=$(facts_uptime); awake=$(facts_awake)
+  if [ -n "$up" ] && [ -n "$awake" ]; then
+    v=$(( up - awake )); [ "$v" -ge 0 ] || v=0
+    echo "  asleep since the last start: $(( v / 60 )) of $(( up / 60 )) minutes"
+  else
+    echo "  asleep since the last start: can't tell"
+  fi
+  f="$CARD/sleep-tests.txt"
+  echo "Sleep and battery tests (newest last):"
+  if [ -L "$f" ] || [ ! -s "$f" ]; then echo "  none yet"; return 0; fi
+  tail -n 5 "$f" 2>/dev/null | cut -c 1-150 | while IFS= read -r v; do echo "  $(printf '%s' "$v" | facts_clean 150)"; done
+}
+
 # Runs one section if there is time left; otherwise says so (never "fine").
 facts_section() { # function
   if facts_time_left; then "$@"; else echo "$1: not checked (ran out of time)"; fi
@@ -245,6 +329,9 @@ facts_collect() { # app version
   facts_section facts_fb
   facts_section facts_drm
   facts_section facts_rotation
+  echo ""
+  facts_section facts_battery
+  facts_section facts_sleep
   echo ""
   facts_section facts_sudo
   facts_section facts_ssh
