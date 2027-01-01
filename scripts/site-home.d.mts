@@ -7,3 +7,8 @@ export function fileOf(slug: string): string
 export function feedbackUrl(slug: string): string
 export function headTags(title: string, description: string, address: string): string
 export function homeHtml(): string
+export const VISITS_ID: string
+export const FAVICON: string
+export function visitTags(): string
+export function privacyHtml(): string
+export function notFoundHtml(): string
