@@ -183,6 +183,26 @@ function playGame(game: string, seconds: number, opts: { suspendsAtEnd?: number;
   writeFileSync(join(fs, 'sys/power/suspend_stats/success'), '3\n')
 }
 
+/** A play during which the handheld slept: python3 is a stand-in that gives the seconds asleep since the start. */
+function playAsleep(game: string, seconds: number, asleepStart: string, asleepEnd: string, stale = false): void {
+  const say = (text: string) => {
+    writeFileSync(join(bin, 'python3'), `#!/bin/bash\n${text === '' ? 'exit 1' : `echo ${text}`}\n`)
+    chmodSync(join(bin, 'python3'), 0o755)
+  }
+  const note = join(fs, 'dev/shm/rk3326-studio/asleep')
+  say(asleepStart)
+  writeFileSync(join(fs, 'proc/uptime'), '100.00 1.00\n')
+  bashFile(hookStart(), [game, 'name'])
+  // The start hook asks in the background: wait for its note, as a real game lasts longer than that.
+  if (asleepStart !== '') expect(spawnSync('bash', ['-c', `for i in {1..200}; do [ -f '${note}' ] && exit 0; sleep 0.05; done; exit 1`]).status).toBe(0)
+  if (stale) writeFileSync(note, '55.00 0\n')
+  say(asleepEnd)
+  writeFileSync(join(fs, 'proc/uptime'), `${100 + seconds}.00 1.00\n`)
+  bashFile(hookEnd(), [])
+  expect(existsSync(note)).toBe(false)
+  rmSync(join(bin, 'python3'))
+}
+
 function plays(): Record<string, unknown>[] {
   const path = join(fs, 'roms/rk3326-studio/plays.jsonl')
   if (!existsSync(path)) return []
@@ -263,7 +283,32 @@ describe.skipIf(!linux)('plays, leaderboard and clearing last played', () => {
     expect(plays()[0]).toMatchObject({ game: 'nes/A.nes', t: null, s: 45 })
   })
 
+
+  it('takes the time asleep off a play, with no suspend counter as on a 4.4 kernel', () => {
+    rmSync(join(fs, 'sys/power/suspend_stats'), { recursive: true })
+    const game = join(fs, 'roms/nes/Night.nes')
+    playAsleep(game, 30000, '40', '28840')
+    expect(plays().map((p) => p.s)).toEqual([1200])
+    // Awake for 5 seconds of an hour: not a play, and not a game that dropped back to the menu.
+    playAsleep(game, 3600, '0', '3595')
+    expect(plays()).toHaveLength(1)
+    expect(existsSync(join(fs, 'roms/rk3326-studio/games.jsonl'))).toBe(false)
+    // One second is rounding.
+    playAsleep(game, 600, '7', '8')
+    expect(plays().map((p) => p.s)).toEqual([1200, 600])
+  })
+
+  it('uses only this game\'s own reading, and works as before without python3', () => {
+    const game = join(fs, 'roms/nes/Night.nes')
+    playAsleep(game, 600, '0', '500', true)
+    playAsleep(game, 300, '', '')
+    expect(plays().map((p) => p.s)).toEqual([600, 300])
+  })
+
   it('a session during which the machine slept is not counted as play', () => {
+    // Without python3 only the suspend counter is known.
+    writeFileSync(join(bin, 'python3'), '#!/bin/bash\nexit 1\n')
+    chmodSync(join(bin, 'python3'), 0o755)
     playGame(join(fs, 'roms/nes/Sleepy.nes'), 600, { suspendsAtEnd: 4 })
     expect(plays()).toHaveLength(0)
   })

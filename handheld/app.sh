@@ -617,7 +617,7 @@ remove_all() {
     "$CARD/console-report.txt" "$CARD/console-report.txt.rk3326-tmp" "$CARD/console-cores.txt" "$CARD/console-cores.txt.rk3326-tmp" 2>/dev/null
   rm -rf -- "$STATE" 2>/dev/null
   as_root rm -rf -- "$VARLIB" 2>/dev/null
-  rm -f -- "$FS/dev/shm/rk3326-studio/current" 2>/dev/null
+  rm -f -- "$FS/dev/shm/rk3326-studio/current" "$FS/dev/shm/rk3326-studio/asleep" 2>/dev/null
   rm -f -- "$SCREEN_ALLOW_FILE" "$SCREEN_ALLOW_FILE.tmp" 2>/dev/null
   rmdir -- "$CARD/backgrounds" 2>/dev/null
   rmdir -- "$CARD" 2>/dev/null

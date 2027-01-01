@@ -177,8 +177,10 @@ never counted twice and never lost (tested in each of the four states).
 - Game start writes four lines to `/dev/shm`: wall-clock start (may be wrong), `/proc/uptime`, the suspend counter
   from `/sys/power/suspend_stats/success`, and the path.
 - Length is `/proc/uptime` at the end minus at the start. **Sleep:** `/proc/uptime` is CLOCK_BOOTTIME and counts
-  suspend time. CLOCK_MONOTONIC, which does not, is not exposed under `/proc`, so it cannot be read cheaply from a
-  shell. Instead, if the suspend counter moved during a session, that session is not recorded as play.
+  suspend time. So both hooks ask `python3` for the seconds asleep since the handheld started (CLOCK_BOOTTIME minus
+  CLOCK_MONOTONIC), and the difference is taken off. The start hook asks in the background, so a game never waits for
+  it (`/dev/shm/rk3326-studio/asleep`). Without that answer, a session during which the suspend counter moved is not
+  recorded. The counter came with Linux 5.4: on a 4.4 kernel without `python3`, sleep cannot be seen.
 - A play is recorded with `"t"` set to the start time, or `null` when that start was before 2024.
 - `plays.jsonl` keeps up to 2 MB. Its oldest half is folded into `plays-totals.jsonl` first, and only then removed,
   so no play time is lost.
@@ -252,8 +254,8 @@ The suites that run the scripts are Linux-only: the scripts are written for the 
 - ES rewrites `es_settings.cfg` on exit only when the user changed a setting, so restoring screensaver keys from the
   menu is not overwritten.
 - Theme files may be `.png` or `.jpg` in either case; EmulationStation loads a JPEG named `.png`.
-- `/proc/uptime` and `/sys/power/suspend_stats/success` exist on these kernels (the suspend counter is optional: if
-  it is missing, sleep cannot be seen).
+- `/proc/uptime` and `/sys/power/suspend_stats/success` exist on these kernels (the suspend counter is optional:
+  it is only used when `python3` gives no answer).
 - For the sleep test: the battery is in `/sys/class/power_supply` with the type `Battery`, `python3` is there, and a short
   press of the power button sleeps.
 - `dialog` and `/opt/inttools/gptokeyb` are present as in dArkOSen; without them the app prints text and changes nothing.

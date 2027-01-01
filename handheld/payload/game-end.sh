@@ -9,7 +9,8 @@
 #   - a game that ran for 20 seconds or more is a play in plays.jsonl: {"v":1,"game":"...","t":...,"s":...}, and if the
 #     game had a quick exit before, a line {"v":1,"t":...,"game":"...","ok":true} clears it in games.jsonl.
 # Length is measured with /proc/uptime, not the clock. /proc/uptime counts time asleep as well (it is CLOCK_BOOTTIME,
-# and CLOCK_MONOTONIC is not exposed under /proc), so a session during which the suspend counter moved is not recorded.
+# and CLOCK_MONOTONIC is not exposed under /proc). So the time asleep is asked for with python3 at the start and the end
+# of the game and taken off. Without that answer, a session during which the suspend counter moved is not recorded.
 # A game on the other games folder (the second card, when Tools is on the first) carries one more field at the end of its
 # line: "root":"roms2" (or "roms"). Lines without it are on the home card, as before. Records stay on the home card.
 # plays.jsonl keeps up to 2 MB. Its oldest half is folded into plays-totals.jsonl, and only then removed. A stop at any
@@ -219,8 +220,27 @@ if [ "$seconds" -lt "$SHORT_RUN_SECONDS" ]; then
   exit 0
 fi
 
-if [ "$end_susp" != "$started_susp" ]; then
-  # The machine slept during this session: not play time.
+# Time asleep during this game is not play time. The start hook wrote "<uptime at start> <seconds asleep so far>"; a line
+# from another game has another uptime and is not used.
+asleep=""
+{ read -r asleep_up asleep_start < "$SHM/asleep"; } 2>/dev/null
+rm -f -- "$SHM/asleep" 2>/dev/null
+case "${asleep_start:-}" in
+  ''|*[!0-9]*) ;;
+  *)
+    if [ "$asleep_up" = "$started_up" ]; then
+      asleep_end=$(timeout 5 python3 -I -c 'import time; print(int(time.clock_gettime(7) - time.monotonic()))' 2>/dev/null)
+      case "$asleep_end" in ''|*[!0-9]*) ;; *) asleep=$((asleep_end - asleep_start)) ;; esac
+    fi
+    ;;
+esac
+if [ -n "$asleep" ]; then
+  # One second either way is only rounding.
+  if [ "$asleep" -gt 1 ]; then seconds=$((seconds - asleep)); fi
+  # Awake for less than a play: neither a play nor a game that dropped back to the menu.
+  [ "$seconds" -ge "$SHORT_RUN_SECONDS" ] || exit 0
+elif [ "$end_susp" != "$started_susp" ]; then
+  # The machine slept during this session, and for how long is not known: not recorded.
   exit 0
 fi
 

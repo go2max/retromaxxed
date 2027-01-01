@@ -54,4 +54,11 @@ case "$up" in ''|*[!0-9.]*) up=0 ;; esac
 suspends=$({ tr -cd '0-9' < "$SUSPENDS"; } 2>/dev/null | head -c 12)
 [ -n "$suspends" ] || suspends=0
 printf '%s\n%s\n%s\n%s\n' "$(date +%s)" "$up" "$suspends" "$game" > "$SHM/current.tmp" && mv -f -- "$SHM/current.tmp" "$SHM/current"
+# The seconds asleep since the handheld started: the clock that counts sleep (7 is CLOCK_BOOTTIME) minus the one that
+# does not. In the background, so the game never waits for python3. The uptime in front ties it to this game.
+# The suspend counter above came with Linux 5.4, and many of these handhelds have 4.4.
+rm -f -- "$SHM/asleep" 2>/dev/null
+( a=$(timeout 5 python3 -I -c 'import time; print(int(time.clock_gettime(7) - time.monotonic()))' 2>/dev/null)
+  case "$a" in ''|*[!0-9]*) exit 0 ;; esac
+  printf '%s %s\n' "$up" "$a" > "$SHM/asleep.tmp" && mv -f -- "$SHM/asleep.tmp" "$SHM/asleep" ) </dev/null >/dev/null 2>&1 &
 exit 0

@@ -6,13 +6,17 @@
 - New screen **Sleep and battery test**: the first visit writes down the charge and the clocks, the second says how long
   the handheld slept, what the battery lost, and asks about the game and its save. One line per test in
   `rk3326-studio/sleep-tests.txt`.
+- **Play time no longer counts time asleep.** The game hooks ask for the seconds asleep since the start (boot clock minus
+  monotonic clock, `python3`) before and after a game, and take the difference off. Before, only the suspend counter was
+  looked at, which 4.4 kernels most likely don't have. Without `python3` it works as before. Old records are not changed.
 
 ## Why
 To know, before anyone plans an own system, whether sleep is a real problem on these handhelds. Refs #305.
 
 ## Files
 - `handheld/screens/55-facts.sh` (readings, POSIX sh), `handheld/screens/56-sleep-test.sh` (the screen, bash).
-- `test/handheld-facts.test.ts`, `test/handheld-sleep-test.test.ts`.
+- `handheld/payload/game-start.sh`, `game-end.sh` (play time).
+- `test/handheld-facts.test.ts`, `test/handheld-sleep-test.test.ts`, `test/handheld-played.test.ts`.
 
 ## Decisions and why
 - Time asleep is uptime minus the monotonic clock. `/sys/power/suspend_stats` came with Linux 5.4, and these handhelds
@@ -24,8 +28,7 @@ To know, before anyone plans an own system, whether sleep is a real problem on t
 
 ## Not done or not tested
 - Not run on a real handheld. Only the made-up folders in the tests.
-- The play records (`game-start.sh`, `game-end.sh`) still use only the suspend counter. On a 4.4 kernel it is most likely
-  missing, and then time asleep with a game open counts as play time. Not changed here.
 
 ## If this breaks, look at
-`facts_battery_dir` and `facts_awake` in `55-facts.sh`, and `sleep_measure` in `56-sleep-test.sh`.
+`facts_battery_dir` and `facts_awake` in `55-facts.sh`, `sleep_measure` in `56-sleep-test.sh`, and
+`asleep` in `game-start.sh` and `game-end.sh`.
