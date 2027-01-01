@@ -13,7 +13,8 @@
 - `test/site-home.test.ts`: every link, title, description and address on the built site.
 
 ## Decisions and why
-- No visitor counting yet. That is a separate choice for the owner.
+- Visits are counted with Google Analytics since 2027-01-01, on the owner's word (`visitTags`). Nothing for advertising, and no cookies in the EEA, the United Kingdom and Switzerland. `privacy.html` says so; keep the two the same.
+- Google checks ownership with a TXT record at the domain's registrar, and Bing with a CNAME record. Removing either ends the access.
 - The feedback form needs a GitHub account, because the site has no server of its own.
 - The pictures are the app's sample card. `scripts/screenshots.mjs` does not take them.
 

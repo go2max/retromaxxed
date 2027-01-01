@@ -7,6 +7,20 @@ const REPO = 'https://github.com/go2max/retromaxxed'
 export const HOME_DESCRIPTION =
   'A free, open-source app for Mac, Windows and Linux that backs up saves, tidies games and sets up SD cards for R36S-type retro handhelds.'
 
+/** The site's own Google Analytics stream. It counts visits to the website only; the app has no such thing. */
+export const VISITS_ID = 'G-PLACEHOLDER'
+/** The EEA, the United Kingdom and Switzerland: visits from here are counted without a cookie. */
+const NO_COOKIE_REGIONS = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH'.split(' ')
+
+/** Counts visits. Nothing for advertising, and the page works the same when it is blocked. */
+export function visitTags() {
+  return `<script async src="https://www.googletagmanager.com/gtag/js?id=${VISITS_ID}"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}
+gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied',region:${JSON.stringify(NO_COOKIE_REGIONS).replace(/"/g, "'")}});
+gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'granted'});
+gtag('js',new Date());gtag('config','${VISITS_ID}',{allow_google_signals:false,allow_ad_personalization_signals:false});</script>`
+}
+
 /** Titles for search results, for pages people look for by their problem. The page's own heading stays as it is. */
 export const SEARCH_TITLES = {
   'black-screen': 'R36S black screen: find the cause',
@@ -14,7 +28,8 @@ export const SEARCH_TITLES = {
   'what-handheld': 'Which R36S or clone do I have?',
   'copy-old-card': 'How to back up an R36S SD card',
   'games-menu': 'R36S games go back to the menu',
-  'new-system-card': 'Set up a new R36S system card'
+  'new-system-card': 'Set up a new R36S system card',
+  help: 'RetroMaxxed help: what each part of the app does'
 }
 
 /** A page's address on the site. The guide's own start page is guide.html, because index.html is the front page. */
@@ -38,7 +53,9 @@ export function headTags(title, description, address) {
 <meta property="og:description" content="${description}">
 <meta property="og:url" content="${address}">
 <meta property="og:image" content="${SITE_URL}app-light.png">
-<link rel="stylesheet" href="style.css">`
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+${visitTags()}`
 }
 
 export function homeHtml() {
@@ -48,11 +65,12 @@ export function homeHtml() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${headTags('RetroMaxxed: look after your R36S SD card', HOME_DESCRIPTION, SITE_URL)}
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"RetroMaxxed","url":"${SITE_URL}"}</script>
 </head>
 <body class="front">
 <a class="skip" href="#main">Skip to the page</a>
 <header>
-<a class="home" href="index.html">RetroMaxxed</a>
+<a class="home" href="./">RetroMaxxed</a>
 <nav class="top" aria-label="Site"><a href="guide.html">Guide</a><a href="${REPO}">GitHub</a></nav>
 </header>
 <main id="main">
@@ -98,12 +116,67 @@ ${headTags('RetroMaxxed: look after your R36S SD card', HOME_DESCRIPTION, SITE_U
 </section>
 </main>
 <footer>
-<p>Free and open source. <a href="${REPO}">See the code</a>, <a href="${REPO}/issues/new/choose">report a problem</a> or <a href="https://ko-fi.com/go2damax">support it on Ko-fi</a>.</p>
+<p>Free and open source. <a href="${REPO}">See the code</a>, <a href="${REPO}/issues/new/choose">report a problem</a> or <a href="https://ko-fi.com/go2damax">support it on Ko-fi</a>. <a href="privacy.html">Privacy</a></p>
 </footer>
 </body>
 </html>
 `
 }
+
+/** A short page outside the guide: privacy, and the page for an address that doesn't exist. */
+function shortPage(head, body) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+${head}
+</head>
+<body class="front">
+<header>
+<a class="home" href="/">RetroMaxxed</a>
+<nav class="top" aria-label="Site"><a href="/guide.html">Guide</a><a href="${REPO}">GitHub</a></nav>
+</header>
+<main id="main">
+<section>
+${body}
+</section>
+</main>
+</body>
+</html>
+`
+}
+
+export function privacyHtml() {
+  return shortPage(
+    headTags('Privacy · RetroMaxxed', 'What the RetroMaxxed website counts, what the app sends, and how to opt out.', `${SITE_URL}privacy.html`),
+    `<h1>Privacy</h1>
+<h2>This website</h2>
+<p>The website uses Google Analytics to count visits: which pages are opened, from which site, the kind of device, and the rough area. Nothing is used for advertising.</p>
+<p>It sets cookies to tell a new visit from a repeat one. In the European Economic Area, the United Kingdom and Switzerland it sets no cookies, but Google still gets a message that a page was opened.</p>
+<p>You can block it with your browser or an ad blocker. Every page works the same without it.</p>
+<p>GitHub hosts the site and logs visitors' network addresses for security.</p>
+<h2>The app</h2>
+<p>The app has no account, no tracking and no statistics. Your saves and games aren't sent anywhere. The <a href="${REPO}/blob/main/docs/code-signing-policy.md#privacy">list of what it contacts</a> is short, and it's in the code.</p>
+<h2>Questions</h2>
+<p>Ask on <a href="${REPO}/issues/new/choose">GitHub</a>. Anyone can read what you write there.</p>`
+  )
+}
+
+/** GitHub Pages shows 404.html for an address that doesn't exist, at any depth, so its links start with a slash. */
+export function notFoundHtml() {
+  return shortPage(
+    `<title>Page not found · RetroMaxxed</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">`,
+    `<h1>This page isn't here</h1>
+<p>The address may have changed. Try the <a href="/guide.html">guide</a>, or go to the <a href="/">front page</a>.</p>`
+  )
+}
+
+/** A memory card, for the browser tab and search results. */
+export const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#2f5d50" d="M12 3h17l9 9v29a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4z"/><path fill="#fbfbf9" d="M14 8h3v8h-3zM20 8h3v8h-3zM26 8h3v8h-3zM21 23h4v5h5v4h-5v5h-4v-5h-5v-4h5z"/></svg>\n`
 
 /** Added to the guide's own style sheet. */
 export const HOME_STYLE = `

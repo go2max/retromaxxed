@@ -15,4 +15,6 @@ The app has no account, no tracking and no statistics. It contacts other compute
 - **Things you press yourself:** game pictures, a system to download, a link that opens in your browser.
 - **Your own handheld,** if you connect it.
 
+The website is separate: it counts visits with Google Analytics. Its [privacy page](https://retromaxxed.com/privacy.html) says what that means.
+
 Every download has a checksum beside it on the releases page, signed or not.
