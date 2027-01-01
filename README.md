@@ -4,7 +4,7 @@
 
 Plug in your handheld's SD card. RetroMaxxed tells you what you have, keeps your saves safe, tidies your games and moves you to a newer system on new cards. You never need the command line.
 
-**[Download it for Mac, Windows or Linux](https://github.com/go2max/retromaxxed/releases)**, then follow the [first steps](docs/guide/index.md).
+**[Download it for Mac, Windows or Linux](https://github.com/go2max/retromaxxed/releases)**, then follow the [first steps](docs/guide/index.md). The website is **[retromaxxed.com](https://retromaxxed.com/)**.
 
 **On a Mac**, the first start is blocked because the app isn't signed: open it once, then go to **System Settings, Privacy & Security** and press **Open Anyway**. [Step by step](docs/guide/first-start-mac.md)
 
