@@ -8,7 +8,7 @@ export const HOME_DESCRIPTION =
   'A free, open-source app for Mac, Windows and Linux that backs up saves, tidies games and sets up SD cards for R36S-type retro handhelds.'
 
 /** The site's own Google Analytics stream. It counts visits to the website only; the app has no such thing. */
-export const VISITS_ID = 'G-PLACEHOLDER'
+export const VISITS_ID = 'G-49687XMP0X'
 /** The EEA, the United Kingdom and Switzerland: visits from here are counted without a cookie. */
 const NO_COOKIE_REGIONS = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH'.split(' ')
 
@@ -152,7 +152,7 @@ export function privacyHtml() {
     headTags('Privacy · RetroMaxxed', 'What the RetroMaxxed website counts, what the app sends, and how to opt out.', `${SITE_URL}privacy.html`),
     `<h1>Privacy</h1>
 <h2>This website</h2>
-<p>The website uses Google Analytics to count visits: which pages are opened, from which site, the kind of device, and the rough area. Nothing is used for advertising.</p>
+<p>The website uses Google Analytics to count visits: which pages are opened, how far people scroll, which links out they press, which site they came from, the kind of device, and the rough area. Nothing is used for advertising.</p>
 <p>It sets cookies to tell a new visit from a repeat one. In the European Economic Area, the United Kingdom and Switzerland it sets no cookies, but Google still gets a message that a page was opened.</p>
 <p>You can block it with your browser or an ad blocker. Every page works the same without it.</p>
 <p>GitHub hosts the site and logs visitors' network addresses for security.</p>
