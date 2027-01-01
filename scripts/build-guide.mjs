@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /*
  * Turns docs/guide/*.md into a plain static site: one HTML page per Markdown file, a menu, a search index and a
- * search box, and light and dark colours. No packages, no outside service. Pages work with JavaScript off; only
- * the search needs it.
+ * search box, and light and dark colours. No packages. The one outside service counts visits (visitTags in
+ * site-home.mjs). Pages work with JavaScript off; only the search and the counting need it.
  *
  * Usage: node scripts/build-guide.mjs [output folder]   (default: _site)
  *
@@ -14,7 +14,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readHelpFiles } from '../src/core/help.ts'
 import { communityPageShown, COMMUNITY_PAGE_ID } from '../src/core/community-tools.ts'
-import { feedbackUrl, fileOf, headTags, HOME_STYLE, homeHtml, SEARCH_TITLES, SITE_URL } from './site-home.mjs'
+import { FAVICON, feedbackUrl, fileOf, headTags, HOME_STYLE, homeHtml, notFoundHtml, privacyHtml, SEARCH_TITLES, SITE_URL } from './site-home.mjs'
 
 export const GUIDE_DIR = fileURLToPath(new URL('../docs/guide/', import.meta.url))
 const IMAGES_DIR = fileURLToPath(new URL('../docs/images/', import.meta.url))
@@ -263,7 +263,8 @@ const NAV_ORDER = [
   'button-layouts-borders',
   'retroachievements',
   'card-name-question',
-  'kept-backups'
+  'kept-backups',
+  'help'
 ]
 
 const STYLE = `
@@ -386,7 +387,7 @@ ${headTags(`${title} · RetroMaxxed guide`, escapeHtml(describe(parsed)), SITE_U
 <body>
 <a class="skip" href="#main">Skip to the page</a>
 <header>
-<a class="home" href="index.html">RetroMaxxed</a>
+<a class="home" href="./">RetroMaxxed</a>
 <form class="search" role="search" hidden>
 <label>Search the guide <input type="search" name="q" autocomplete="off"></label>
 <ul></ul>
@@ -400,7 +401,7 @@ ${body}
 </main>
 </div>
 <footer>
-<p>Written in plain words for owners. <a href="https://github.com/go2max/retromaxxed/releases/latest">Download the app</a></p>
+<p>Written in plain words for owners. <a href="https://github.com/go2max/retromaxxed/releases/latest">Download the app</a> · <a href="privacy.html">Privacy</a></p>
 </footer>
 <script src="search.js" defer></script>
 </body>
@@ -433,7 +434,7 @@ export function helpMarkdown(helpDir = HELP_DIR, options = {}) {
       return lines.join('\n')
     })
   const checked = `*${CHECKED_TEXT}${new Date().toISOString().slice(0, 10)}. ${NOT_TESTED_TEXT}*`
-  return ['# Help', '', 'The same words as the Help tab in the app.', '', checked, '', ...sections].join('\n')
+  return ['# Help', '', 'What the words and buttons in the app mean. These are the same texts as the Help tab in the app.', '', checked, '', ...sections].join('\n')
 }
 
 /** The Community tools page is on the site only while its list has an entry (see src/core/community-tools.ts). */
@@ -461,9 +462,12 @@ export function buildSite(outDir, guideDir = GUIDE_DIR, options = {}) {
   mkdirSync(outDir, { recursive: true })
   for (const p of pages) writeFileSync(resolve(outDir, fileOf(p.slug)), pageHtml(p, pages))
   writeFileSync(resolve(outDir, 'index.html'), homeHtml())
+  writeFileSync(resolve(outDir, 'privacy.html'), privacyHtml())
+  writeFileSync(resolve(outDir, '404.html'), notFoundHtml())
+  writeFileSync(resolve(outDir, 'favicon.svg'), FAVICON)
   copyFileSync(resolve(IMAGES_DIR, 'site-light.png'), resolve(outDir, 'app-light.png'))
   copyFileSync(resolve(IMAGES_DIR, 'site-dark.png'), resolve(outDir, 'app-dark.png'))
-  const addresses = [SITE_URL, ...pages.map((p) => SITE_URL + fileOf(p.slug))]
+  const addresses = [SITE_URL, `${SITE_URL}privacy.html`, ...pages.map((p) => SITE_URL + fileOf(p.slug))]
   const urls = addresses.map((a) => `<url><loc>${a}</loc></url>`).join('\n')
   writeFileSync(resolve(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`)
   writeFileSync(resolve(outDir, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${SITE_URL}sitemap.xml\n`)
